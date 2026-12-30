@@ -769,9 +769,12 @@ test('beside a step, its subagents and what they do', async ($, on) => {
   const at = async () => {
     const all = await column()
 
-    return ['Second', 'Third'].map(
-      task =>
-        all.slice(0, all.findIndex(one => one.endsWith(task))).filter(one => /^Step/.test(one)).at(-1),
+    // With room for a column of theirs, the subagents of a step stand under its name.
+    return ['Second', 'Third'].map(task =>
+      all
+        .slice(0, all.findIndex(one => one.endsWith(task)))
+        .findLast(one => one.startsWith('Subagenti · '))
+        ?.slice('Subagenti · '.length),
     )
   }
   expect((await at())[0]).toBe('Step 3')
@@ -785,10 +788,10 @@ test('beside a step, its subagents and what they do', async ($, on) => {
     NONE,
     'Step 2',
     NONE,
-    'Subagenti',
-    '◐ Second',
     'Step 3',
     NONE,
+    'Subagenti · Step 2',
+    '◐ Second',
   ])
   step = null
   await spawn('b2', 'Third')
@@ -814,7 +817,7 @@ test('beside a step, its subagents and what they do', async ($, on) => {
   wait = 0
   await spawn('c1', 'Wide')
   for (const [bodyColumns, wanted] of [
-    [157, ['34%', '66%', '50%', '50%']],
+    [157, ['34%', '66%', '50%', '100%', '50%', '100%']],
     [119, ['50%', '50%', '100%', '100%']],
     [60, ['100%', '100%', '100%', '100%']],
   ] as const) {

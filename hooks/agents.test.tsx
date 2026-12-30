@@ -76,12 +76,12 @@ const kit = async ($: any, on: any, language = 'it', settings: object = {}) => {
   const call = (agentId: string | undefined, description: string) =>
     $.tool.call({ tool: 'Bash', tool_use_id: `t${++id}`, command: 'SECRET', description, agentId } as never)
   const ui = await $.ui.mount({ ...BAND, surface: 'vscode' })
-  const texts = async () => {
-    const all = await ui.findAll({ type: 'Text' })
+  const texts = async (from: any = ui) => {
+    const all = await from.findAll({ type: 'Text' })
     return all.slice(all.findIndex((one: any) => one.text.startsWith('Attività')))
   }
-  const column = async () =>
-    (await texts())
+  const column = async (from: any = ui) =>
+    (await texts(from))
       .map((one: any) => one.text)
       .filter((one: string, at: number, all: string[]) => !/^[◐✓✕]$|· $/.test(one) && !/· $/.test(all[at - 1] ?? ''))
   return { k, kept, clock, set, spawn, end, call, ui, texts, column }
@@ -184,7 +184,7 @@ test('the letter as Haiku may write it, with two steps', async ($, on) => {
   k.step = '**Step a**'
   await spawn('a1', 'First')
   const NONE = 'Nessuna attività recente'
-  expect(await column()).toEqual(['Attività dei passi', 'Step 1', NONE, 'Subagenti', '◐ First', 'Step 2', NONE])
+  expect(await column()).toEqual(['Attività dei passi', 'Step 1', NONE, 'Step 2', NONE, 'Subagenti · Step 1', '◐ First'])
 })
 
 test('an answer in words leaves it to the last', async ($, on) => {
@@ -193,7 +193,7 @@ test('an answer in words leaves it to the last', async ($, on) => {
   await ui.press({ key: 'toggle' })
   k.step = 'Because it is not clear'
   await spawn('a1', 'First')
-  expect((await column()).slice(-2)).toEqual(['Subagenti', '◐ First'])
+  expect((await column()).slice(-2)).toEqual(['Subagenti · Step 3', '◐ First'])
 })
 
 test('an answer for a step that is over does not hide it', async ($, on) => {
@@ -205,7 +205,7 @@ test('an answer for a step that is over does not hide it', async ($, on) => {
   await spawn('a1', 'First')
   await set('done', 'in_progress', 'in_progress')
   await clock.advance(5_000)
-  expect((await column()).slice(-2)).toEqual(['Subagenti', '◐ First'])
+  expect((await column()).slice(-2)).toEqual(['Subagenti · Step 3', '◐ First'])
 })
 
 test('the session does not wait for Haiku to place one', async ($, on) => {
@@ -274,7 +274,7 @@ test('five fit with one step and three with more, and none is counted at the bou
   for (let at = 1; at <= 5; at++) await spawn(`a${at}`, `T${at}`)
   expect((await column()).slice(3)).toEqual(['◐ T1', '◐ T2', '◐ T3', '◐ T4', '◐ T5'])
   await set('in_progress', 'in_progress')
-  expect((await column()).slice(3, 8)).toEqual(['Subagenti', '◐ T1', '◐ T2', '◐ T3', '+ 2 altri'])
+  expect((await column()).slice(5)).toEqual(['Subagenti · Step 1', '◐ T1', '◐ T2', '◐ T3', '+ 2 altri'])
 })
 
 test('the thirteenth is told next', async ($, on) => {
@@ -308,6 +308,25 @@ test('side by side from 120 cells on', async ($, on) => {
   }
 })
 
+// The hole it left: side by side in a row for each step, the taller of the two had nothing under the other.
+test('with more steps the subagents have a column from 120 cells on, and stand under their step below', async ($, on) => {
+  const { k, set, spawn, ui, column } = await kit($, on)
+  await set('in_progress', 'in_progress')
+  await ui.press({ key: 'toggle' })
+  k.step = 'A'
+  await spawn('a1', 'First')
+  await ui.unmount()
+  const NONE = 'Nessuna attività recente'
+  for (const [bodyColumns, wanted] of [
+    [120, ['Step 1', NONE, 'Step 2', NONE, 'Subagenti · Step 1', '◐ First']],
+    [119, ['Step 1', NONE, 'Subagenti', '◐ First', 'Step 2', NONE]],
+  ] as const) {
+    const one = await $.ui.mount({ ...BAND, props: { ...BAND.props, bodyColumns }, surface: 'vscode' })
+    expect(await column(one)).toEqual(['Attività dei passi', ...wanted])
+    await one.unmount()
+  }
+})
+
 test('colours, weights and one row each', async ($, on) => {
   const { k, clock, set, spawn, end, call, ui, texts } = await kit($, on)
   const looks = async () =>
@@ -336,7 +355,8 @@ test('colours, weights and one row each', async ($, on) => {
   ])
   expect((await ui.findAll({ type: 'Box' })).filter((box: any) => box.props.paddingLeft === 2).length).toBe(1)
   await set('in_progress', 'in_progress')
-  expect((await looks()).filter((one: string) => /^Step/.test(one))).toEqual(['Step 1 semibold truncate-end', 'Step 2 semibold truncate-end'])
+  expect((await looks()).filter((one: string) => /^Step/.test(one))).toEqual(['Step 1 semibold truncate-end', 'Step 2 semibold truncate-end', 'Step 1 semibold'])
+  expect((await looks()).filter((one: string) => /^Subagenti/.test(one))).toEqual(['Subagenti · Step 1 truncate-end', 'Subagenti ·  dim'])
 })
 
 test('with all done and one still at work, the steps keep their half', async ($, on) => {
@@ -462,7 +482,7 @@ test('of two choices of its step the last holds, whichever answers first', async
   await set('in_progress', 'in_progress', 'done', 'in_progress')
   await clock.advance(1_000)
   await clock.advance(10_000)
-  expect((await column()).slice(-2)).toEqual(['Subagenti', '◐ First'])
+  expect((await column()).slice(-2)).toEqual(['Subagenti · Step 4', '◐ First'])
 })
 
 test('one that nobody named does not show the start of its prompt', async ($, on) => {
@@ -970,7 +990,7 @@ const say = ($: any, language: string, title: string, ...checkpoints: object[]) 
   $.tool.call({ tool: 'mcp__headway__set', language, title, checkpoints } as never)
 
 test('the titles and notes of the session are looked at too, each once', async ($, on) => {
-  const { k, clock, ui } = await kit($, on)
+  const { k, clock, spawn, ui } = await kit($, on)
   const shown = async () => (await ui.findAll({ type: 'Text' })).map((one: any) => one.text)
   await ui.press({ key: 'toggle' }).catch(() => {})
   k.title = 'Tradotto'
@@ -997,6 +1017,10 @@ test('the titles and notes of the session are looked at too, each once', async (
   await say($, 'it', 'Review of all', { title: 'Review it', status: 'in_progress' }, { title: 'Terzo', status: 'in_progress' })
   await clock.settle()
   expect((await shown()).filter((text: string) => /^(Review it|Tradotto|Terzo)$/.test(text))).toEqual(['Tradotto', 'Tradotto', 'Terzo', 'Tradotto', 'Terzo'])
+  // And over its subagents, where they have a column of their own.
+  k.step = 'A'
+  await spawn('a1', 'Aiuto')
+  expect((await shown()).filter((text: string) => /^Subagenti/.test(text))).toEqual(['Subagenti · Tradotto', 'Subagenti · '])
 })
 
 test('of the texts of the session, those that need no look have none', async ($, on) => {

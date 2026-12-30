@@ -19,7 +19,7 @@ Steps                          Total 24 min   Activity of the step · Filters   
 
 - **Steps:** each with the time it took, and a note on what came of it. Only work counts, not the time Claude waits for you.
 - **Activity:** what is being done for each step under way, in a few words, written by a small model of your choice.
-- **Subagents:** beside the step they work for.
+- **Subagents:** beside the activity, each with the step it works for.
 - **In the background:** commands left to run by themselves, by their description, until they end.
 - **Goal:** what you set with `/goal`, and whether it was reached.
 

@@ -1577,6 +1577,109 @@ export const register: Register = on => {
       )
     }
 
+    // Beside the steps, for each one under way: its activity and its subagents. With
+    // room for it, each of the two has a column of its own, and the subagents stand
+    // under the name of their step: side by side in a row for each step, the taller
+    // of the two left a hole under the other.
+    const heads = [
+      !isOne && summaries && <Text dimColor>{says.activities}</Text>,
+      !isOne && summaries && isFailed && <Text dimColor>{says.failed}</Text>,
+    ]
+    const beside = currents.flatMap(({ title }) => {
+      const own = lines.filter(one => summaries && one.step === title)
+      // Those at work first, then the last to end.
+      const its = helpers.filter(one => one.step === title)
+      const running = its.filter(one => one.status === 'running')
+      const sorted = [
+        ...running,
+        ...its.filter(one => one.status !== 'running').reverse(),
+      ]
+      const most = isOne ? 5 : 3
+      const shown = sorted.slice(0, most)
+      const room = Math.floor(
+        (each - shown.length) / Math.min(running.length, most),
+      )
+
+      if (!summaries && its.length === 0) return []
+
+      return [
+        {
+          activity: (summaries || !isOne) && (
+            <Box flexDirection="column" width="100%">
+              {isOne ? (
+                <Text wrap={wrap}>
+                  <Text dimColor>{says.activity} · </Text>
+                  <Text weight="semibold">{inTheirs(title)}</Text>
+                </Text>
+              ) : (
+                <Text wrap={wrap} weight="semibold">
+                  {inTheirs(title)}
+                </Text>
+              )}
+              {isOne && isFailed && <Text dimColor>{says.failed}</Text>}
+              {summaries && own.length === 0 && !isFailed && behind.length === 0 && (
+                <Text dimColor>
+                  {isOne && its.length === 0 && clock.since !== undefined
+                    ? says.coming
+                    : says.quiet}
+                </Text>
+              )}
+              {own
+                .slice(-each)
+                .reverse()
+                .map(one => (
+                  <Text wrap={wrap}>
+                    {one === lines.at(-1) && clock.since !== undefined ? (
+                      <Text color="claude">◐</Text>
+                    ) : (
+                      <Text color="success">✓</Text>
+                    )}{' '}
+                    {one.text}
+                  </Text>
+                ))}
+            </Box>
+          ),
+          agents: its.length > 0 && (
+            <Box flexDirection="column" width="100%">
+              {isWider && !isOne ? (
+                <Text wrap={wrap}>
+                  <Text dimColor>{says.agents} · </Text>
+                  <Text weight="semibold">{inTheirs(title)}</Text>
+                </Text>
+              ) : (
+                <Text dimColor>{says.agents}</Text>
+              )}
+              {shown.map(one => (
+                <Box flexDirection="column">
+                  <Text wrap={wrap}>
+                    <Text color={AGENT_LOOK[one.status].color}>
+                      {AGENT_LOOK[one.status].mark}
+                    </Text>{' '}
+                    {inTheirs(one.title)}
+                  </Text>
+                  {summaries &&
+                    one.status === 'running' &&
+                    one.lines
+                      .slice(-Math.min(3, Math.max(1, room)))
+                      .reverse()
+                      .map(text => (
+                        <Box paddingLeft={2}>
+                          <Text wrap={wrap} dimColor>
+                            {text}
+                          </Text>
+                        </Box>
+                      ))}
+                </Box>
+              ))}
+              {its.length > most && (
+                <Text dimColor>{says.more(its.length - most)}</Text>
+              )}
+            </Box>
+          ),
+        },
+      ]
+    })
+
     return (
       <Box flexDirection="column" gap={0.5} paddingBottom={0.3}>
         {head}
@@ -1624,99 +1727,27 @@ export const register: Register = on => {
           </Box>
           {isBeside && (
             <Box flexDirection="column" rowGap={0.3} width={isWider ? '66%' : width}>
-              {!isOne && summaries && <Text dimColor>{says.activities}</Text>}
-              {!isOne && summaries && isFailed && <Text dimColor>{says.failed}</Text>}
-              {currents.map(({ title }) => {
-                const own = lines.filter(one => summaries && one.step === title)
-                // Those at work first, then the last to end.
-                const its = helpers.filter(one => one.step === title)
-                const running = its.filter(one => one.status === 'running')
-                const sorted = [
-                  ...running,
-                  ...its.filter(one => one.status !== 'running').reverse(),
-                ]
-                const most = isOne ? 5 : 3
-                const shown = sorted.slice(0, most)
-                const room = Math.floor(
-                  (each - shown.length) / Math.min(running.length, most),
-                )
-
-                if (!summaries && its.length === 0) return null
-
-                return (
-                  <Box
-                    flexDirection={isWider ? 'row' : 'column'}
-                    flexWrap="nowrap"
-                    columnGap={5}
-                  >
-                    {(summaries || !isOne) && (
-                      <Box flexDirection="column" width={isWider ? '50%' : '100%'}>
-                        {isOne ? (
-                          <Text wrap={wrap}>
-                            <Text dimColor>{says.activity} · </Text>
-                            <Text weight="semibold">{inTheirs(title)}</Text>
-                          </Text>
-                        ) : (
-                          <Text wrap={wrap} weight="semibold">
-                            {inTheirs(title)}
-                          </Text>
-                        )}
-                        {isOne && isFailed && <Text dimColor>{says.failed}</Text>}
-                        {summaries && own.length === 0 && !isFailed && behind.length === 0 && (
-                          <Text dimColor>
-                            {isOne && its.length === 0 && clock.since !== undefined
-                              ? says.coming
-                              : says.quiet}
-                          </Text>
-                        )}
-                        {own
-                          .slice(-each)
-                          .reverse()
-                          .map(one => (
-                            <Text wrap={wrap}>
-                              {one === lines.at(-1) && clock.since !== undefined ? (
-                                <Text color="claude">◐</Text>
-                              ) : (
-                                <Text color="success">✓</Text>
-                              )}{' '}
-                              {one.text}
-                            </Text>
-                          ))}
-                      </Box>
-                    )}
-                    {its.length > 0 && (
-                      <Box flexDirection="column" width={isWider ? '50%' : '100%'}>
-                        <Text dimColor>{says.agents}</Text>
-                        {shown.map(one => (
-                          <Box flexDirection="column">
-                            <Text wrap={wrap}>
-                              <Text color={AGENT_LOOK[one.status].color}>
-                                {AGENT_LOOK[one.status].mark}
-                              </Text>{' '}
-                              {inTheirs(one.title)}
-                            </Text>
-                            {summaries &&
-                              one.status === 'running' &&
-                              one.lines
-                                .slice(-Math.min(3, Math.max(1, room)))
-                                .reverse()
-                                .map(text => (
-                                  <Box paddingLeft={2}>
-                                    <Text wrap={wrap} dimColor>
-                                      {text}
-                                    </Text>
-                                  </Box>
-                                ))}
-                          </Box>
-                        ))}
-                        {its.length > most && (
-                          <Text dimColor>{says.more(its.length - most)}</Text>
-                        )}
-                      </Box>
-                    )}
+              {isWider ? (
+                <Box flexDirection="row" flexWrap="nowrap" columnGap={5}>
+                  <Box flexDirection="column" rowGap={0.3} width="50%">
+                    {heads}
+                    {beside.map(one => one.activity)}
                   </Box>
-                )
-              })}
+                  <Box flexDirection="column" rowGap={0.3} width="50%">
+                    {beside.map(one => one.agents)}
+                  </Box>
+                </Box>
+              ) : (
+                [
+                  ...heads,
+                  ...beside.map(one => (
+                    <Box flexDirection="column" flexWrap="nowrap" columnGap={5}>
+                      {one.activity}
+                      {one.agents}
+                    </Box>
+                  )),
+                ]
+              )}
               {behind.length > 0 && (
                 <Box flexDirection="column">
                   {behind.slice(0, MOST_JOBS).map(({ text }) => (
