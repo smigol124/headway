@@ -26,7 +26,7 @@ You do nothing to fill it: Claude does, in any work of three or more steps.
 
 ## Install
 
-You need [Git](https://git-scm.com) and a recent Claude Code.
+You need [Git](https://git-scm.com) and an up-to-date Claude Code: its VS Code extension draws bars like this one since 2.1.299, and headway is tested on 2.1.358.
 
 **In VS Code**, open this address, for example from the address bar of a browser, and choose who to install it for:
 
@@ -66,13 +66,14 @@ The summaries are asked with your own Claude account, and count towards its usag
 - the names of the tools and files used, and the descriptions Claude writes of its commands;
 - the goal, when it is longer than 60 characters.
 
-It never gets commands, search patterns, web addresses, file contents or prompts. The activity is asked for only while the bar is open. With the bar closed, the model only shortens a long goal and picks the step of a subagent when more than one is under way.
+Of what Claude does, it never gets the commands, the search patterns, the web addresses, the contents of files or the prompts of the subagents. The goal it gets as you wrote it. The activity is asked for only while the bar is open. With the bar closed, the model only shortens a long goal and picks the step of a subagent when more than one is under way.
 
 ## Good to know
 
-- Tested on Claude Code 2.1.358, in VS Code on Windows. Mods are a young part of Claude Code: an update may break this one until it is adapted.
+- Seen at work in VS Code on Windows only. Mods are a young part of Claude Code: an update may break this one until it is adapted.
 - The line "From the headway plugin" is Claude Code's own, and a plugin cannot remove it.
 - Only the main conversation fills the bar. Subagents appear in it, but cannot change it.
+- With `sonnet` for the summaries and titles in Spanish, the activity may come out in Italian.
 - A script that runs `claude -p` gets the bar's tool too, and may use it though nobody sees it.
 
 ## Develop
