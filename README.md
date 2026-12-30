@@ -87,3 +87,7 @@ claude plugin validate .    check the manifest and the module
 ```
 
 Raise `version` in `.claude-plugin/plugin.json` at each release.
+
+## License
+
+[MIT](LICENSE)

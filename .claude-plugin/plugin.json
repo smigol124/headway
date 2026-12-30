@@ -1,9 +1,10 @@
 {
   "name": "headway",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "Shows how far a session's work is, above the prompt: a bar divided into steps, and what is being done for each",
   "author": { "name": "smigol124", "url": "https://github.com/smigol124" },
   "repository": "https://github.com/smigol124/headway",
+  "license": "MIT",
   "types": "./types/index.d.ts",
   "userConfig": {
     "summaries": {
