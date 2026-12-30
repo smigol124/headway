@@ -56,7 +56,7 @@ test('the band shows done, total and the work', async ($, on) => {
     // In VS Code the sign is a drawing, whose words say what the button does.
     const sign = async () =>
       surface === 'vscode'
-        ? (await ui.find({ type: 'Svg' }))?.props.alt
+        ? (await ui.findAll({ type: 'Svg' })).at(-1)?.props.alt
         : (await ui.find({ type: 'Button', key: 'toggle' }))?.props.label
     const [up, down] =
       surface === 'vscode'
@@ -281,7 +281,10 @@ test('Haiku tells what is being done for the step, while the band is open', asyn
   let wait = 0
   on('session.state', (_, e) => ({ status: e.status }))
   on('tool.call', () => ({ result: '' }) as never)
+  on('session.surfaces', () => ({ value: ['vscode'] }) as never)
   on('model.complete', async (_, e) => {
+    // The titles are looked at too: that is tried in agents.test.tsx.
+    if (/short texts? of a progress bar/.test((e as { system: string }).system)) return { value: { isAnswered: false } } as never
     asked.push(e as never)
     const text = answer
     if (wait > 0) await clock.sleep(wait)
@@ -457,7 +460,10 @@ test('with more steps under way, each has its own activity', async ($, on) => {
     'Step B is about it: so I say\nC: Di nessuno\nA: Prima cosa\n- Step B: Seconda cosa\nb: "Terza cosa".'
   on('session.state', (_, e) => ({ status: e.status }))
   on('tool.call', () => ({ result: '' }) as never)
+  on('session.surfaces', () => ({ value: ['vscode'] }) as never)
   on('model.complete', async (_, e) => {
+    // The titles are looked at too: that is tried in agents.test.tsx.
+    if (/short texts? of a progress bar/.test((e as { system: string }).system)) return { value: { isAnswered: false } } as never
     asked.push((e as { prompt: string }).prompt)
     const text = answer
     if (wait > 0) await clock.sleep(wait)
@@ -490,7 +496,7 @@ test('with more steps under way, each has its own activity', async ($, on) => {
 
     return all
       .slice(all.findIndex(one => one.startsWith('Attività')))
-      .filter(one => !/^[◐✓]$/.test(one))
+      .filter((one, at, texts) => !/^[◐✓]$|· $/.test(one) && !/· $/.test(texts[at - 1] ?? ''))
   }
 
   await set('in_progress', 'in_progress', 'pending')
@@ -548,7 +554,7 @@ test('with more steps under way, each has its own activity', async ($, on) => {
   // The one that ends takes its lines away; the other keeps its own.
   await set('done', 'in_progress', 'pending')
   expect(await column()).toEqual([
-    'Attività del passo',
+    'Attività del passo · Step 2',
     '◐ Tre 5',
     '✓ Due 5',
     '✓ Uno 5',
@@ -611,10 +617,11 @@ test('beside a step, its subagents and what they do', async ($, on) => {
 
     return (agentId === undefined ? { deny: 'No' } : { model: 'm', agentId }) as never
   })
+  on('session.surfaces', () => ({ value: ['vscode'] }) as never)
   on('model.complete', async (_, e) => {
     const { system, prompt, effort } = e as unknown as { system: string; prompt: string; effort: string }
     // Its title is looked at too: that is tried in agents.test.tsx.
-    if (/title of a task/.test(system)) return { value: { isAnswered: false } } as never
+    if (/short texts? of a progress bar/.test(system)) return { value: { isAnswered: false } } as never
     asked.push({ system, prompt })
     efforts.add(effort)
     const text = /gives a task/.test(system) ? step : /helpers at work/.test(system) ? theirs : '='
@@ -665,18 +672,18 @@ test('beside a step, its subagents and what they do', async ($, on) => {
 
     return all
       .slice(all.findIndex(one => one.startsWith('Attività')))
-      .filter(one => !/^[◐✓✕]$/.test(one))
+      .filter((one, at, texts) => !/^[◐✓✕]$|· $/.test(one) && !/· $/.test(texts[at - 1] ?? ''))
   }
   const NONE = 'Nessuna attività recente'
-  const ALONE = ['Attività del passo', 'In arrivo…']
-  const BESIDE = ['Attività del passo', NONE]
+  const aloneAt = (step: number) => [`Attività del passo · Step ${step}`, 'In arrivo…']
+  const BESIDE = ['Attività del passo · Step 1', NONE]
 
   // One refused, or another subagent's own, is not shown; what the engine answers
   // comes back whole.
   await set('in_progress', 'pending')
   await ui.press({ key: 'toggle' })
   expect(await spawn(undefined, 'Refused')).toEqual({ deny: 'No' } as never)
-  expect(await column()).toEqual(ALONE)
+  expect(await column()).toEqual(aloneAt(1))
   const started = await spawn('a1', 'Read\nit all')
   expect(started).toEqual({ model: 'm', agentId: 'a1' } as never)
   await spawn('a2', '')
@@ -751,7 +758,7 @@ test('beside a step, its subagents and what they do', async ($, on) => {
   expect((await column()).slice(2)).toEqual(['Subagenti', '◐ Read it all', 'Quarta', 'Terza', 'Verifica'])
   await end('a1')
   await set('done', 'in_progress')
-  expect(await column()).toEqual(ALONE)
+  expect(await column()).toEqual(aloneAt(2))
 
   // With more steps under way Haiku says whose a task is, by the titles alone; the
   // last one has it until then, or if there is no answer.
@@ -800,7 +807,7 @@ test('beside a step, its subagents and what they do', async ($, on) => {
   await set('done', 'done', 'done')
   await end('b3')
   await set('done', 'done', 'in_progress')
-  expect(await column()).toEqual(ALONE)
+  expect(await column()).toEqual(aloneAt(3))
   await ui.unmount()
 
   // Beside the steps' activity when there is room, under it when there is less.
@@ -857,7 +864,10 @@ test('the goal stands under the bar, in a few words', async ($, on) => {
   })
   on('tool.call', () => ({ result: '' }) as never)
   on('prompt.submit', (_, e) => ({ text: e.text }))
+  on('session.surfaces', () => ({ value: ['vscode'] }) as never)
   on('model.complete', async (_, e) => {
+    // The titles are looked at too: that is tried in agents.test.tsx.
+    if (/short texts? of a progress bar/.test((e as { system: string }).system)) return { value: { isAnswered: false } } as never
     asked.push((e as { prompt: string }).prompt)
     efforts.add((e as { effort: string }).effort)
     const text = answer
@@ -1057,7 +1067,7 @@ test('the language is the last one used here, whatever comes with it', async ($,
       checkpoints: steps('in_progress'),
     } as never)
   const ui = await $.ui.mount({ ...BAND, surface: 'vscode' })
-  const label = async () => (await ui.find({ type: 'Svg' }))?.props.alt
+  const label = async () => (await ui.findAll({ type: 'Svg' })).at(-1)?.props.alt
 
   await start()
   await set()
@@ -1105,9 +1115,10 @@ test('it takes nothing from the session, and offers its tool', async ($, on) => 
   on('state.set', (_, e, next) => {
     if (e.key !== 'minutes' && e.key !== 'isOpen') {
       writes++
-      // The activity is of the moment: the session taken up again starts another.
+      // The activity is of the moment, and so the last request: the session taken up
+      // again starts another.
       // The language is the machine's, not the conversation's.
-      if (e.key !== 'activity' && e.key !== 'language') lasts.add(e.lasts)
+      if (!['activity', 'asked', 'language'].includes(e.key)) lasts.add(e.lasts)
     }
 
     return next(e)

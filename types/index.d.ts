@@ -30,8 +30,6 @@ export type Activity = { lines: Line[]; isFailed?: boolean }
 export type Agent = {
   id: string
   title: string
-  // In the user's language already, or not the session's words.
-  isSettled?: true
   step: string
   status: 'running' | 'done' | 'failed'
   lines: string[]
@@ -46,8 +44,9 @@ export type Goal = {
   status: 'active' | 'met' | 'stopped' | 'failed'
 }
 
-// Of the band's own labels.
-export type Language = 'en' | 'it'
+// The last request to the model of the summaries: the one chosen, the one the engine
+// sent it to, and why no answer came, if none did.
+export type Asked = { choice: string; model?: string; failure?: string }
 
 declare module 'claude-code' {
   interface PluginState {
@@ -59,6 +58,10 @@ declare module 'claude-code' {
       goal: Shaped<Goal>
       isOpen: boolean | null
       language: string | null
+      words: Shaped<Record<string, string>>
+      isChoosing: boolean
+      isExplained: boolean
+      asked: Shaped<Asked>
       minutes: number
     }
   }
