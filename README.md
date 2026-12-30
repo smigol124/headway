@@ -52,28 +52,27 @@ In VS Code: `/plugins`, then **Configure options** on headway. In a terminal: `/
 
 | Setting | Default | What it does |
 | --- | --- | --- |
-| Summaries of the activity | on | Off, no model is asked for anything: the steps, their times and the subagents stay, the activity goes. |
+| Summaries of the activity | on | Off, no model is asked for anything: the steps, their times and the subagents stay, the activity goes. A subagent keeps the title it was given, whatever its language. |
 | Model for the summaries | `haiku` | `haiku`, `sonnet` or `opus`. Haiku costs by far the least, and is what the summaries were tuned on. |
 | Subagents | on | Shows the subagents beside the steps. |
 | Open from the start | off | Opens the bar in every new session, without pressing the caret. |
-| Language of the labels | `auto` | `auto` follows the conversation: Italian, or English for any other language. Titles and summaries are always in the language of the conversation. |
+| Language of the labels | `auto` | `auto` follows the conversation: Italian, or English for any other language. This is for the bar's own words. Everything else is in the language you speak: the title of a subagent, which Claude at times writes in English, is translated when it is not. |
 
 ## What the small model gets
 
 The summaries are asked with your own Claude account, and count towards its usage. The model gets:
 
-- the titles of the work and of its steps, and the short description of each subagent's task;
+- the language you speak, the titles of the work and of its steps, and the short description of each subagent's task;
 - the names of the tools and files used, and the descriptions Claude writes of its commands;
 - the goal, when it is longer than 60 characters.
 
-Of what Claude does, it never gets the commands, the search patterns, the web addresses, the contents of files or the prompts of the subagents. The goal it gets as you wrote it. The activity is asked for only while the bar is open. With the bar closed, the model only shortens a long goal and picks the step of a subagent when more than one is under way.
+Of what Claude does, it never gets the commands, the search patterns, the web addresses, the contents of files or the prompts of the subagents. The goal it gets as you wrote it. The activity is asked for only while the bar is open. With the bar closed, the model only shortens a long goal, checks the language of the title of each subagent, and picks its step when more than one is under way.
 
 ## Good to know
 
 - Seen at work in VS Code on Windows only. Mods are a young part of Claude Code: an update may break this one until it is adapted.
 - The line "From the headway plugin" is Claude Code's own, and a plugin cannot remove it.
 - Only the main conversation fills the bar. Subagents appear in it, but cannot change it.
-- With `sonnet` for the summaries and titles in Spanish, the activity may come out in Italian.
 - A script that runs `claude -p` gets the bar's tool too, and may use it though nobody sees it.
 
 ## Develop

@@ -30,6 +30,8 @@ export type Activity = { lines: Line[]; isFailed?: boolean }
 export type Agent = {
   id: string
   title: string
+  // In the user's language already, or not the session's words.
+  isSettled?: true
   step: string
   status: 'running' | 'done' | 'failed'
   lines: string[]
@@ -56,7 +58,7 @@ declare module 'claude-code' {
       agents: Shaped<Agent[]>
       goal: Shaped<Goal>
       isOpen: boolean | null
-      language: Language | null
+      language: string | null
       minutes: number
     }
   }

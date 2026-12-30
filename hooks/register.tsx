@@ -51,12 +51,12 @@ const isOpen = atom(
 // Counts minutes: the open band reads it, so its times move on by themselves.
 const minutes = atom({ plugin: 'headway', key: 'minutes' } as const, 0)
 
-// What the session speaks; null until it says it.
+// What the user speaks, as a code; null until the session says it.
 // ponytail: a session taken up again has the one last used on the machine, until
 // it sets its steps.
 const language = atom(
   { plugin: 'headway', key: 'language' } as const,
-  null as Language | null,
+  null as string | null,
 )
 
 // What the band says of its own; the rest is in the words of the session.
@@ -148,19 +148,30 @@ const SAY =
   'in everyday words: no file, command or tool names. Never say that something succeeded or is finished, and do not guess what is not said: of a file only named, say no more than the name tells.'
 // Examples in more languages, or none at all for the helpers: with one alone the
 // lines came out in its language, whatever the titles' was (measured 2026-12-30).
-const ASK = `You write the activity lines of a progress bar, for a person who does not follow the technical details.
+const ASK = (
+  language: string,
+) => `You write the activity lines of a progress bar, for a person who does not follow the technical details.
 You get the work, the steps under way, each with its letter and the lines already shown for it, and what the session has done since.
 Answer with the lines to add and nothing else, as plain text: 1 to 3 in all, oldest first, one for each distinct activity, small actions of one purpose joined in one line.
-Each line is the letter of the step it was done for, a colon, and a noun phrase of 3 to 8 words, such as "B: Correzione dei totali per mese", "B: Fixing the monthly totals" or "B: Korrektur der Monatssummen", always in the language of the steps' titles.
+Each line is the letter of the step it was done for, a colon, and a noun phrase of 3 to 8 words, such as "B: Correzione dei totali per mese", "B: Fixing the monthly totals" or "B: Korrektur der Monatssummen", always in ${language}.
 Several lines may have the same letter, and a step may have none. Choose the step by what its title says; when it is not clear, take the last one. Do not explain the choice.
 Say what is being done for the step, ${SAY}
 If nothing new is being done beyond the lines shown, answer only: =`
-const ASK_AGENTS = `You write the activity lines of a progress bar, for a person who does not follow the technical details.
+const ASK_AGENTS = (
+  language: string,
+) => `You write the activity lines of a progress bar, for a person who does not follow the technical details.
 You get the work and the helpers at work on it, each with its letter, its task, the lines already shown for it and what it has done since.
 Answer with the lines to add and nothing else, as plain text: 1 or 2 for each helper, oldest first, small actions of one purpose joined in one line.
-Each line is the letter of the helper, a colon, and a noun phrase of 3 to 8 words, in the language of the work's title.
+Each line is the letter of the helper, a colon, and a noun phrase of 3 to 8 words, in ${language}.
 Say what the helper is doing for its task, ${SAY} Leave out a helper that does nothing new beyond its lines.`
 const ASK_STEP = `A working session has several steps under way and gives a task to a helper. Answer with the letter of the step the task is for, by what the titles say, and nothing else. When it is not clear, take the last one.`
+// The session names its subagents, and at times not in the user's language. That is
+// told by its name: left to infer it from the work's title, "Headway 1.1.0" had
+// Italian titles put in English (measured 2026-12-30).
+const ASK_TITLE = (
+  language: string,
+) => `You get the title of a task. Do not carry out the task and do not answer it: put its title in ${language}.
+Answer with the title and nothing else, as plain text: word for word as it is when it is in ${language} already, else translated in full into ${language}, as short as it was. Leave the names of files, programs and products as they are.`
 
 // A goal longer than this, in characters, is shown in the small model's words.
 const SHORT = 60
@@ -172,21 +183,40 @@ Answer with 4 to 9 words and nothing else, as plain text, in the language of the
 const WIDE = 90
 const WIDER = 120
 
-const textOf = async ($: EngineInterface) =>
-  TEXT[
-    settings.language === 'auto'
-      ? ((await read($, language)) ?? 'en')
-      : settings.language
-  ]
+const textOf = async ($: EngineInterface) => {
+  const code =
+    settings.language === 'auto' ? await read($, language) : settings.language
+
+  return TEXT[code?.toLowerCase().startsWith('it') ? 'it' : 'en']
+}
 
 const isOpenNow = async ($: EngineInterface) =>
   (await read($, isOpen)) ?? settings.open
 
-const isLanguage = (one: unknown): one is Language =>
-  typeof one === 'string' && Object.hasOwn(TEXT, one)
+// By form alone: what is none makes Intl fail, here and in `spokenIn`.
+const isLanguage = (one: unknown): one is string => {
+  try {
+    return typeof one === 'string' && Intl.getCanonicalLocales(one).length > 0
+  } catch {
+    return false
+  }
+}
+
+// For the small model, which takes some codes for something else.
+const spokenIn = async ($: EngineInterface) => {
+  const code = await read($, language)
+
+  return code === null
+    ? undefined
+    : new Intl.DisplayNames(['en'], { type: 'language' }).of(code)
+}
 
 // A line break would make two rows of one.
 const oneLine = (text: string) => text.replace(/\s+/g, ' ').trim()
+
+// An answer that is a title, without quotes around it or marks of code.
+const titleOf = (answer: string) =>
+  oneLine(answer.replaceAll('`', '')).replace(/^["'*]+|["'*.]+$/g, '')
 
 // What the model sent, or null when it is no list of checkpoints.
 const parse = (input: unknown): Checkpoint[] | null => {
@@ -379,7 +409,7 @@ const tellSteps = async (
 
   const said = await ask(
     $,
-    ASK,
+    ASK((await spokenIn($)) ?? "the language of the steps' titles"),
     `Work: ${work}\n${about.join('')}Since then:\n${did}`,
   )
   // An answer may come when a step is over, or all of them.
@@ -416,7 +446,11 @@ const tellAgents = async (
 
     return `Helper ${letterOf(at)}: ${title}\nLines already shown for it:\n${listOf(lines)}\nSince then:\n${did}\n`
   })
-  const said = await ask($, ASK_AGENTS, `Work: ${work}\n${about.join('')}`)
+  const said = await ask(
+    $,
+    ASK_AGENTS((await spokenIn($)) ?? "the language of the work's title"),
+    `Work: ${work}\n${about.join('')}`,
+  )
   if (!said.isAnswered) return
 
   const more = linesOf(said.text, helpers.length)
@@ -473,9 +507,31 @@ const tellSoon = ($: EngineInterface) => {
   })
 }
 
+// Its title in the user's language. Without an answer it stays as it was given, and
+// is looked at again with its next step.
+const translate = async (
+  $: EngineInterface,
+  { id, title, isSettled }: Agent,
+) => {
+  const spoken = await spokenIn($)
+  if (isSettled || spoken === undefined) return
+
+  const said = await ask($, ASK_TITLE(spoken), title)
+  const words = said.isAnswered ? titleOf(said.text) : ''
+
+  if (words !== '') {
+    await update($, agents, all =>
+      all.map(one =>
+        one.id === id ? { ...one, title: words, isSettled: true } : one,
+      ),
+    )
+  }
+}
+
 // The step a subagent works for: the only one under way, or the one the small model picks by
 // the titles. Until it answers, or if it does not, the last one.
-const place = async ($: EngineInterface, { id, title }: Agent) => {
+const place = async ($: EngineInterface, agent: Agent) => {
+  const { id, title } = agent
   const under = currentsOf((await read($, plan)).steps)
   const last = under.at(-1)?.title ?? ''
   const put = (step: string, isStill = (_: Agent) => true) =>
@@ -484,7 +540,10 @@ const place = async ($: EngineInterface, { id, title }: Agent) => {
     )
   await put(last)
 
-  if (under.length < 2 || !settings.summaries || !settings.subagents) return
+  if (last === '' || !settings.summaries || !settings.subagents) return
+  // Not before there are steps: they come with the language.
+  translate($, agent).catch(() => {})
+  if (under.length < 2) return
 
   const said = await ask(
     $,
@@ -566,7 +625,7 @@ const showGoal = async (
   const said = await ask($, ASK_GOAL, `<goal>\n${row.condition}\n</goal>`)
   if (!said.isAnswered) return
 
-  const words = oneLine(said.text).replace(/^["'`*]+|["'`*.]+$/g, '')
+  const words = titleOf(said.text)
 
   await update(
     $,
@@ -629,7 +688,7 @@ export const register: Register = (on, options) => {
         'Checkpoints are results the user would recognise, 3 to 7 as a rule, not single tool calls; ' +
         'mark one done only once it is verified, and keep one in_progress while you work: its time counts from when you mark it. ' +
         'Give a done step a note: what came of it and how it was checked, or that it was not, in a few words. ' +
-        "Write titles and notes in the user's language, titles of a few words. " +
+        "Write titles and notes in the user's language, titles of a few words, and so the description of each subagent you start, which the bar shows. " +
         "Describe your commands plainly: a small model reads the descriptions, and sums up for the user what you are doing. " +
         'When a plan is given up, send an empty list: the bar goes away.',
       inputSchema: {
@@ -640,9 +699,9 @@ export const register: Register = (on, options) => {
             description: 'The whole work, in a few words.',
           },
           language: {
-            enum: Object.keys(TEXT),
+            type: 'string',
             description:
-              "For the bar's own labels: it when the user speaks Italian, en for any other language.",
+              "The user's language, as a code such as en, it or pt-BR: the bar speaks it as far as it can.",
           },
           checkpoints: {
             type: 'array',
@@ -786,10 +845,14 @@ export const register: Register = (on, options) => {
     const isUnnamed =
       (e.workflow !== undefined || e.tool_use_id === '') &&
       e.prompt.startsWith(e.description.replace(/(…|\.{3})$/, ''))
+    const given = isUnnamed ? '' : oneLine(e.description)
     const one: Agent = {
-      title: isUnnamed
-        ? `${(await textOf($)).agent} ${e.workflow?.agentIndex ?? ''}`.trim()
-        : oneLine(e.description) || e.subagentType,
+      title:
+        given ||
+        (isUnnamed
+          ? `${(await textOf($)).agent} ${e.workflow?.agentIndex ?? ''}`.trim()
+          : e.subagentType),
+      ...(given === '' && { isSettled: true }),
       lines: [],
       ...before,
       id,

@@ -19,15 +19,23 @@ const steps = (...statuses: string[]) =>
 
 const kit = async ($: any, on: any, language = 'it') => {
   const clock = mock.clock(on)
-  const k = { isRefused: false, step: 'B', theirs: '=', mine: '=' as string | null, wait: 0, asked: [] as string[], how: [] as any[] }
+  const k = { isRefused: false, step: 'B', theirs: '=', mine: '=' as string | null, wait: 0, asked: [] as string[], how: [] as any[], named: [] as string[], into: [] as (string | undefined)[], title: '' as string | null }
   on('session.state', (_: any, e: any) => ({ status: e.status }))
   on('tool.call', () => ({ result: '' }) as never)
   on('turn.complete', (_: any, e: any) => ({ text: e.answer }))
   on('agent.spawn', (_: any, e: any) => ({ model: 'm', agentId: e.resume?.agentId ?? e.name }) as never)
   on('model.complete', async (_: any, e: any) => {
-    k.asked.push(e.prompt)
-    k.how.push(e)
+    const isTitle = /title of a task/.test(e.system)
+    if (isTitle) {
+      k.named.push(e.prompt)
+      k.into.push(/its title in (.+)\.$/m.exec(e.system)?.[1])
+    } else {
+      k.asked.push(e.prompt)
+      k.how.push(e)
+    }
     if (k.isRefused) throw new Error('model not allowed')
+    if (isTitle && k.wait > 0) await clock.sleep(k.wait)
+    if (isTitle) return { value: k.title === null ? { isAnswered: false, reason: 'api-error', status: 529 } : { isAnswered: true, text: k.title, usage: {} } } as never
     const text = /gives a task/.test(e.system) ? k.step : /helpers at work/.test(e.system) ? k.theirs : k.mine
     if (k.wait > 0) await clock.sleep(k.wait)
 
@@ -615,3 +623,109 @@ test('the rule goes to who has the tool, after what is there', async ($, on) => 
   expect(mine.slice(2).map(({ id, scope }) => [id, scope])).toEqual([['headway:rule', 'session']])
   expect(mine[2]?.text.includes('mcp__headway__set')).toBe(true)
 })
+
+test('its title is put in the language of the user, once', async ($, on) => {
+  const { k, clock, set, spawn, ui, column } = await kit($, on)
+  await set('in_progress')
+  await ui.press({ key: 'toggle' })
+  k.title = '\n"Revisione del passo."\n'
+  await spawn('a1', 'Review of the step')
+  expect(k.named).toEqual(['Review of the step'])
+  expect(k.into).toEqual(['Italian'])
+  expect(await column()).toEqual([...HEAD, '◐ Revisione del passo'])
+  // To another step, or called back, it goes with the title it has.
+  await set('done', 'in_progress')
+  await clock.settle()
+  await spawn('a1', 'Review of the step', { resume: { agentId: 'a1' } })
+  expect(k.named.length).toBe(1)
+  expect((await column()).at(-1)).toBe('◐ Revisione del passo')
+})
+
+test('only its own title changes', async ($, on) => {
+  const { k, set, spawn, ui, column } = await kit($, on)
+  await set('in_progress')
+  await ui.press({ key: 'toggle' })
+  await spawn('a1', 'First')
+  k.title = '`second` rivisto'
+  await spawn('a2', 'Review of `second`')
+  expect((await column()).slice(-2)).toEqual(['◐ First', '◐ second rivisto'])
+})
+
+for (const [what, title] of [
+  ['an empty title', '""'],
+  ['nothing', ''],
+  ['no answer', null],
+] as const) {
+  test(`with ${what} the title stays as it was given, until the next step`, async ($, on) => {
+    const { k, clock, set, spawn, ui, column } = await kit($, on)
+    await set('in_progress')
+    await ui.press({ key: 'toggle' })
+    k.title = title
+    await spawn('a1', 'Review of the step')
+    expect(k.named.length).toBe(1)
+    expect((await column()).at(-1)).toBe('◐ Review of the step')
+    k.title = 'Revisione'
+    await set('done', 'in_progress')
+    await clock.settle()
+    expect((await column()).at(-1)).toBe('◐ Revisione')
+  })
+}
+
+test('one started before the steps has its title looked at with them', async ($, on) => {
+  const { k, clock, set, spawn, ui, column } = await kit($, on, 'pt-BR')
+  k.title = 'Revisão'
+  // Nor with a plan given up, though the language is known by then.
+  await set()
+  await spawn('a1', 'Review')
+  expect(k.named).toEqual([])
+  await set('in_progress')
+  await clock.settle()
+  await ui.press({ key: 'toggle' })
+  expect([k.named, k.into]).toEqual([['Review'], ['Brazilian Portuguese']])
+  expect((await ui.findAll({ type: 'Text' })).some((one: any) => one.text === '◐ Revisão')).toBe(true)
+})
+
+test('its step is asked for without waiting for its title', async ($, on) => {
+  const { k, set, spawn } = await kit($, on)
+  await set('in_progress', 'in_progress')
+  k.wait = 20_000
+  await spawn('a1', 'Review')
+  expect([k.named.length, k.asked.length]).toEqual([1, 1])
+})
+
+test('a title that is not the words of the session is not looked at', async ($, on) => {
+  const { k, set, spawn, ui, column } = await kit($, on)
+  await set('in_progress')
+  await ui.press({ key: 'toggle' })
+  await spawn('a1', 'SEC', { workflow: { agentIndex: 4 } })
+  await spawn('a2', '')
+  expect(k.named).toEqual([])
+  expect((await column()).slice(-2)).toEqual(['◐ Agente 4', '◐ Explore'])
+})
+
+test('without a language said, no title is looked at, and the lines are in that of the work', async ($, on) => {
+  const { k, clock, set, spawn, call, ui } = await kit($, on, '')
+  await set('in_progress')
+  await ui.press({ key: 'toggle' })
+  await spawn('a1', 'Review')
+  const told = () => k.how.slice(-2).map(({ system }) => /(always|3 to 8 words,) in (.+)\.$/m.exec(system)?.[2]).sort()
+  await call('a1', 'x')
+  await call(undefined, 'x')
+  await clock.advance(15_000)
+  expect(k.named).toEqual([])
+  expect(told()).toEqual(["the language of the steps' titles", "the language of the work's title"])
+  await $.tool.call({ tool: 'mcp__headway__set', language: 'de', title: 'The work', checkpoints: steps('in_progress') } as never)
+  await call('a1', 'x')
+  await call(undefined, 'x')
+  await clock.advance(15_000)
+  expect(told()).toEqual(['German', 'German'])
+})
+
+for (const off of ['summaries', 'subagents']) {
+  test(`without the ${off} no title is looked at`, { options: { [off]: false } }, async ($, on) => {
+    const { k, set, spawn } = await kit($, on)
+    await set('in_progress')
+    await spawn('a1', 'Review')
+    expect(k.named).toEqual([])
+  })
+}

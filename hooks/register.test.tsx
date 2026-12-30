@@ -613,6 +613,8 @@ test('beside a step, its subagents and what they do', async ($, on) => {
   })
   on('model.complete', async (_, e) => {
     const { system, prompt, effort } = e as unknown as { system: string; prompt: string; effort: string }
+    // Its title is looked at too: that is tried in agents.test.tsx.
+    if (/title of a task/.test(system)) return { value: { isAnswered: false } } as never
     asked.push({ system, prompt })
     efforts.add(effort)
     const text = /gives a task/.test(system) ? step : /helpers at work/.test(system) ? theirs : '='
@@ -1065,14 +1067,20 @@ test('the language is the last one used here, whatever comes with it', async ($,
   await set('en')
   expect(await label()).toBe('Show the steps')
   expect([kept, writes]).toEqual(['en', 1])
-  // What is no language of its own changes nothing, said or kept.
-  for (const wrong of ['fr', 'toString', undefined]) {
+  await set('it-CH')
+  expect(await label()).toBe('Mostra i passi')
+  // Without labels of its own, a language has the English ones.
+  await set('fr')
+  expect(await label()).toBe('Show the steps')
+  expect([kept, writes]).toEqual(['fr', 3])
+  // What is no language changes nothing, said or kept.
+  for (const wrong of ['', 'it_IT', 'it is Italian', undefined]) {
     await set(wrong)
     kept = wrong
     await start()
     expect(await label()).toBe('Show the steps')
   }
-  expect(writes).toBe(1)
+  expect(writes).toBe(3)
   // Another session spoke Italian since: loaded again, this one keeps its own.
   kept = 'it'
   await start()
@@ -1118,7 +1126,7 @@ test('it takes nothing from the session, and offers its tool', async ($, on) => 
   expect(tools[0]?.isDeferred).toBe(false)
   // The labels are only in the languages it asks for.
   const { properties, required } = tools[0]?.inputSchema as any
-  expect(properties.language.enum).toEqual(['en', 'it'])
+  expect(properties.language.type).toBe('string')
   expect(required).toEqual(['title', 'language', 'checkpoints'])
 
   // What the engine answers comes back whole.
