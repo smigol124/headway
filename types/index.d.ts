@@ -1,0 +1,63 @@
+export type Checkpoint = {
+  title: string
+  status: 'pending' | 'in_progress' | 'done'
+  // What came of it, in the model's words.
+  note?: string
+  // When it started and ended, on the clock of the work done.
+  from?: number
+  to?: number
+  // Ended beside another step, and never said to be started: its time is not known.
+  isShared?: true
+}
+
+export type Plan = {
+  title: string
+  // When it started, on the clock of the work done.
+  from: number
+  steps: Checkpoint[]
+}
+
+// The clock of the work done: milliseconds spent working up to `since`, or up to
+// now when the session is not working.
+export type Work = { total: number; since?: number }
+
+// What the session has been doing, oldest first, each for the step of that title.
+export type Line = { step: string; text: string }
+export type Activity = { lines: Line[]; isFailed?: boolean }
+
+// A subagent the session started, with the step it works for: while it runs, one of
+// those under way, or none ('') when none is. What it has been doing is oldest first.
+export type Agent = {
+  id: string
+  title: string
+  step: string
+  status: 'running' | 'done' | 'failed'
+  lines: string[]
+}
+
+// What /goal asked the session to reach: as it was written, and in a few words
+// once the small model has said them. A goal may also end without being met: by a rule of its
+// own, such as "or stop after 20 turns", or because it cannot be.
+export type Goal = {
+  condition: string
+  words: string
+  status: 'active' | 'met' | 'stopped' | 'failed'
+}
+
+// Of the band's own labels.
+export type Language = 'en' | 'it'
+
+declare module 'claude-code' {
+  interface PluginState {
+    headway: {
+      plan: Shaped<Plan>
+      work: Shaped<Work>
+      activity: Shaped<Activity>
+      agents: Shaped<Agent[]>
+      goal: Shaped<Goal>
+      isOpen: boolean | null
+      language: Language | null
+      minutes: number
+    }
+  }
+}

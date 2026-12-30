@@ -1,0 +1,6 @@
+{
+  "name": "headway",
+  "description": "A progress bar for Claude Code sessions",
+  "owner": { "name": "smigol124" },
+  "plugins": [{ "name": "headway", "source": "./" }]
+}

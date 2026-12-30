@@ -1,0 +1,42 @@
+{
+  "name": "headway",
+  "version": "1.0.0",
+  "description": "Shows how far a session's work is, above the prompt: a bar divided into steps, and what is being done for each",
+  "author": { "name": "smigol124", "url": "https://github.com/smigol124" },
+  "repository": "https://github.com/smigol124/headway",
+  "types": "./types/index.d.ts",
+  "userConfig": {
+    "summaries": {
+      "type": "boolean",
+      "title": "Summaries of the activity",
+      "description": "A small model sums up the activity while the bar is open, shortens a long goal, and matches the subagents to the steps. It gets the titles, the goal, the tasks of the subagents, the names of the tools and files used and the descriptions of the commands, never the commands. It counts towards your usage.",
+      "default": true
+    },
+    "model": {
+      "type": "string",
+      "title": "Model for the summaries",
+      "description": "haiku costs by far the least, and is what the summaries were tuned on.",
+      "default": "haiku",
+      "options": ["haiku", "sonnet", "opus"]
+    },
+    "subagents": {
+      "type": "boolean",
+      "title": "Subagents",
+      "description": "Beside each step under way, the subagents that work for it.",
+      "default": true
+    },
+    "open": {
+      "type": "boolean",
+      "title": "Open from the start",
+      "description": "Show the steps and the activity in every new session, without pressing the button.",
+      "default": false
+    },
+    "language": {
+      "type": "string",
+      "title": "Language of the labels",
+      "description": "auto follows the conversation: Italian, or English for any other language.",
+      "default": "auto",
+      "options": ["auto", "en", "it"]
+    }
+  }
+}
