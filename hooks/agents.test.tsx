@@ -27,10 +27,10 @@ const kit = async ($: any, on: any, language = 'it', settings: object = {}) => {
 
     return { value: undefined } as never
   })
-  const k = { isRefused: false, step: 'B', theirs: '=', mine: '=' as string | null, wait: 0, asked: [] as string[], how: [] as any[], tell: undefined as string | undefined, looked: [] as string[], named: [] as string[], into: [] as (string | undefined)[], title: '' as string | null | ((text: string) => string | null), model: undefined as string | undefined, surfaces: ['vscode'] as string[] }
+  const k = { job: undefined as string | undefined, isRefused: false, step: 'B', theirs: '=', mine: '=' as string | null, wait: 0, asked: [] as string[], how: [] as any[], tell: undefined as string | undefined, looked: [] as string[], named: [] as string[], into: [] as (string | undefined)[], title: '' as string | null | ((text: string) => string | null), model: undefined as string | undefined, surfaces: ['vscode'] as string[] }
   on('session.surfaces', () => ({ value: k.surfaces }) as never)
   on('session.state', (_: any, e: any) => ({ status: e.status }))
-  on('tool.call', () => ({ result: '' }) as never)
+  on('tool.call', () => ({ result: k.job === undefined ? '' : { stdout: '', backgroundTaskId: k.job } }) as never)
   on('turn.complete', (_: any, e: any) => ({ text: e.answer }))
   on('agent.spawn', (_: any, e: any) => ({ model: 'm', agentId: e.resume?.agentId ?? e.name }) as never)
   on('model.complete', async (_: any, e: any) => {
@@ -112,6 +112,9 @@ test('in another language the labels are English', async ($, on) => {
   const texts = await all()
   expect(texts.includes('Activity of the steps')).toBe(true)
   expect(texts.includes('Summary failed')).toBe(true)
+  k.job = 's1'
+  await call(undefined, '')
+  expect((await all()).slice(-3)).toEqual(['◐ In the background: a command', '◐', 'In the background:'])
 })
 
 const HEAD = ['Attività del passo · Step 1', 'Nessuna attività recente', 'Subagenti']
@@ -551,7 +554,7 @@ test('without the summaries a long goal stands as it was written', async ($, on)
     message: { type: 'attachment', name: 'goal_status', role: 'user', content: [] },
   } as never)
   await clock.advance(5_000)
-  expect(await ui.find({ type: 'Text', text: `◎ Goal: ${condition}` })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: `◎ /goal: ${condition}` })).toBeDefined()
   expect(k.asked).toEqual([])
 })
 
@@ -1346,4 +1349,118 @@ test('elsewhere than in VS Code the signs are the buttons themselves', async ($,
   await one.unmount()
   const narrow = await $.ui.mount({ ...BAND, props: { ...BAND.props, bodyColumns: 30 }, surface: 'terminal' })
   expect((await narrow.findAll({ type: 'Box' })).filter((box: any) => box.props.overflow === 'hidden').length).toBe(1)
+})
+
+// What the engine says is left to run, as it was seen to (2.1.358).
+const behind = async ($: any, on: any, settings: object = {}) => {
+  on('classic.Stop', () => ({}) as never)
+  on('prompt.submit', (_: any, e: any) => ({ text: e.text }) as never)
+  const all = await kit($, on, 'it', settings)
+  const rows = async () => (await all.column()).filter((one: string) => /sottofondo|altr/.test(one))
+  const stop = async (...tasks: [id: string, description: string, type?: string, command?: string][]) => {
+    await $.classic.Stop({
+      stop_hook_active: false,
+      background_tasks: tasks.map(([id, description, type = 'shell', command = 'SECRET']) => ({ id, type, status: 'running', description, command })),
+    } as never)
+    await all.clock.settle()
+  }
+  const hear = async (id: string, more = '<status>completed</status>', kind = 'task-notification') => {
+    await $.prompt.submit({ text: `<task-notification>\n<task-id>${id}</task-id>\n${more}\n</task-notification>`, origin: { kind } } as never)
+    await all.clock.settle()
+  }
+  return { ...all, rows, stop, hear }
+}
+
+test('what is left in the background is told until it ends', async ($, on) => {
+  const { k, clock, set, call, ui, column, rows, stop, hear } = await behind($, on)
+  await set('in_progress')
+  await ui.press({ key: 'toggle' })
+  expect(await column()).toEqual(['Attività del passo · Step 1', 'In arrivo…'])
+
+  // As soon as it is started, in the user's language, and once.
+  k.title = 'Rivedere le pagine'
+  k.job = 's1'
+  await call(undefined, 'Review the\n pages')
+  await call('a1', 'Of a subagent')
+  k.job = undefined
+  await call(undefined, 'In the foreground')
+  await clock.settle()
+  expect(await column()).toEqual(['Attività del passo · Step 1', '◐ In sottofondo: Rivedere le pagine', 'In sottofondo:'])
+  k.job = 's1'
+  await call(undefined, 'Review the pages')
+  k.job = undefined
+  expect(k.named).toEqual(['Review the pages'])
+  expect(await rows()).toEqual(['◐ In sottofondo: Rivedere le pagine', 'In sottofondo:'])
+
+  // Never the command, which the engine gives where there is no description.
+  k.job = 's2'
+  await call(undefined, undefined as never)
+  k.job = undefined
+  const NO_NAME = ['◐ In sottofondo: un comando', 'In sottofondo:']
+  expect((await rows()).slice(2)).toEqual(NO_NAME)
+  await stop(['s2', 'SECRET'], ['s11', 'Prove'], ['a1', 'Un subagente', 'subagent'], ['w1', 'Un flusso', 'workflow'], ['m1', 'Guardare i log', 'monitor'])
+  const PROVE = ['◐ In sottofondo: Prove', 'In sottofondo:']
+  const LOG = ['◐ In sottofondo: Guardare i log', 'In sottofondo:']
+  expect(await rows()).toEqual([...NO_NAME, ...PROVE, ...LOG])
+  expect(JSON.stringify([await column(), k.asked, k.looked, k.named])).not.toContain('SECRET')
+
+  // One whose name starts as another's, one that only tells what it sees, a user who quotes it.
+  await hear('s22')
+  await hear('m1', '<event>a line</event>')
+  await hear('s2', '<status>completed</status>', 'user')
+  expect(await rows()).toEqual([...NO_NAME, ...PROVE, ...LOG])
+  await hear('s2')
+  expect(await rows()).toEqual([...PROVE, ...LOG])
+  await $.tool.call({ tool: 'TaskStop', tool_use_id: 'x1', task_id: 'm1' } as never)
+  expect(await rows()).toEqual(PROVE)
+  await $.tool.call({ tool: 'TaskStop', tool_use_id: 'x2', shell_id: 's11' } as never)
+  expect(await column()).toEqual(['Attività del passo · Step 1', 'In arrivo…'])
+  // Nothing is on its way while the session waits.
+  await $.session.state({ status: 'idle' } as never)
+  expect(await column()).toEqual(['Attività del passo · Step 1', 'Nessuna attività recente'])
+  await $.session.state({ status: 'busy' } as never)
+
+  // The engine has the last word, and a step that ends takes nothing away.
+  k.title = 'Guardare gli avvisi'
+  await stop(['s3', 'Altre\n  prove'], ['s4', 'Review the notices'])
+  const LEFT = ['◐ In sottofondo: Altre prove', 'In sottofondo:', '◐ In sottofondo: Guardare gli avvisi', 'In sottofondo:']
+  expect(await rows()).toEqual(LEFT)
+  await set('done', 'in_progress')
+  expect(await rows()).toEqual(LEFT)
+  await stop()
+  expect(await rows()).toEqual([])
+  await stop(['s3', 'Altre prove'])
+  await set('done', 'done')
+  expect(await rows()).toEqual([])
+})
+
+test('the background is told without the summaries too, three at most, in the room of the lines', async ($, on) => {
+  const { k, clock, set, call, ui, column, rows, stop } = await behind($, on)
+  await set('in_progress')
+  await ui.press({ key: 'toggle' })
+  for (let at = 1; at <= 6; at++) {
+    k.mine = `A: Riga ${at}`
+    await call(undefined, 'x')
+    await clock.advance(15_000)
+  }
+  const lines = async () => (await column()).filter((one: string) => /Riga/.test(one)).length
+  expect(await lines()).toBe(5)
+  await stop(['1', 'Uno'], ['2', 'Due'])
+  expect([await lines(), await rows()]).toEqual([3, ['◐ In sottofondo: Uno', 'In sottofondo:', '◐ In sottofondo: Due', 'In sottofondo:']])
+  await stop(['1', 'Uno'], ['2', 'Due'], ['3', 'Tre'], ['4', 'Quattro'], ['5', 'Cinque'])
+  expect([await lines(), (await rows()).slice(4)]).toEqual([2, ['◐ In sottofondo: Tre', 'In sottofondo:', '+ 2 altri']])
+})
+
+test('without the summaries the background stands alone beside the steps', async ($, on) => {
+  const { k, set, ui, stop } = await behind($, on, { summaries: false })
+  await set('in_progress')
+  await ui.press({ key: 'toggle' })
+  const widths = async () => (await ui.findAll({ type: 'Box' })).map((one: any) => one.props.width).filter((one: unknown) => one === '50%' || one === '100%')
+  const texts = async () => (await ui.findAll({ type: 'Text' })).map((one: any) => one.text)
+  expect([await widths(), (await texts()).some((one: string) => /sottofondo/.test(one))]).toEqual([['100%'], false])
+  await stop(['1', 'Review one'])
+  expect(await widths()).toEqual(['50%', '50%'])
+  expect((await texts()).slice(-3)).toEqual(['◐ In sottofondo: Review one', '◐', 'In sottofondo:'])
+  expect((await texts()).some((one: string) => /Attività|recente|arrivo/.test(one))).toBe(false)
+  expect([k.asked, k.looked, k.named]).toEqual([[], [], []])
 })

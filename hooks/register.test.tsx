@@ -902,7 +902,7 @@ test('the goal stands under the bar, in a few words', async ($, on) => {
   }
   const ui = await $.ui.mount({ ...BAND, surface: 'vscode' })
   const shown = async () =>
-    (await ui.findAll({ type: 'Text', text: /^[◎✓] Obiettivo/ })).map(
+    (await ui.findAll({ type: 'Text', text: /^[◎✓] \/goal/ })).map(
       one => one.text,
     )
   const user = () => $.prompt.submit({ text: 'next' } as never)
@@ -928,41 +928,41 @@ test('the goal stands under the bar, in a few words', async ($, on) => {
   // Short, it stands as it is, with no plan and nothing to open.
   expect([SHORT.length, LONG.length]).toEqual([60, 61])
   await tell({ met: false, sentinel: true, condition: SHORT }, 1_200)
-  expect(await shown()).toEqual([`◎ Obiettivo: ${SHORT}`])
+  expect(await shown()).toEqual([`◎ /goal: ${SHORT}`])
   expect(asked.length).toBe(0)
   expect(await ui.find({ type: 'Button', key: 'toggle' })).toBeUndefined()
   expect(isOneRow(await ui.findAll({ type: 'Box' }))).toBe(false)
 
   // It is there with the steps too, closed and open; and stays while not met.
   await set('done', 'in_progress')
-  expect(await shown()).toEqual([`◎ Obiettivo: ${SHORT}`])
+  expect(await shown()).toEqual([`◎ /goal: ${SHORT}`])
   await ui.press({ key: 'toggle' })
-  expect(await shown()).toEqual([`◎ Obiettivo: ${SHORT}`])
+  expect(await shown()).toEqual([`◎ /goal: ${SHORT}`])
   await ui.press({ key: 'toggle' })
   await user()
-  expect(await shown()).toEqual([`◎ Obiettivo: ${SHORT}`])
+  expect(await shown()).toEqual([`◎ /goal: ${SHORT}`])
   await tell({ met: false, condition: SHORT, reason: 'Not yet' })
-  expect(await shown()).toEqual([`◎ Obiettivo: ${SHORT}`])
+  expect(await shown()).toEqual([`◎ /goal: ${SHORT}`])
 
   // Met, it says so until the user moves on: a message of the engine is not that.
   // The row of before is still the last one when it is first looked for.
   await tell({ met: true, condition: SHORT, reason: 'They do' }, 1_200)
-  expect(await shown()).toEqual([`✓ Obiettivo raggiunto: ${SHORT}`])
+  expect(await shown()).toEqual([`✓ /goal raggiunto: ${SHORT}`])
   await set('done', 'done')
   await $.prompt.submit({ text: 'x', isMeta: true } as never)
-  expect(await shown()).toEqual([`✓ Obiettivo raggiunto: ${SHORT}`])
+  expect(await shown()).toEqual([`✓ /goal raggiunto: ${SHORT}`])
   expect(await ui.find({ type: 'Text', text: /^2\/2$/ })).toBeDefined()
   await user()
   expect(await shown()).toEqual([])
 
   // It may end without being met, and does not say it was.
   for (const [row, says] of [
-    [{ met: true, unfinished: true }, '■ Obiettivo interrotto: Ends'],
-    [{ met: false, failed: true }, '✕ Obiettivo irraggiungibile: Ends'],
+    [{ met: true, unfinished: true }, '■ /goal interrotto: Ends'],
+    [{ met: false, failed: true }, '✕ /goal irraggiungibile: Ends'],
   ] as const) {
     await tell({ met: false, sentinel: true, condition: 'Ends' })
     await tell({ ...row, condition: 'Ends', reason: 'x' })
-    expect((await ui.findAll({ type: 'Text', text: /^.. ?Obiettivo/ })).map(one => one.text)).toEqual([says])
+    expect((await ui.findAll({ type: 'Text', text: /^. \/goal/ })).map(one => one.text)).toEqual([says])
     await user()
     expect(await ui.findAll({ type: 'Box' })).toEqual([])
     await set('done', 'done')
@@ -972,33 +972,33 @@ test('the goal stands under the bar, in a few words', async ($, on) => {
   // Long, it is as written until Haiku has said it, asked again at the next check.
   await tell({ met: false, sentinel: true, condition: LONG })
   expect(asked.length).toBe(1)
-  expect(asked[0]?.includes(LONG)).toBe(true)
-  expect(await shown()).toEqual([`◎ Obiettivo: ${LONG_LINE}`])
-  answer = '"Finire tutta\nla lista."'
+  expect(asked[0]?.includes(LONG_LINE)).toBe(true)
+  expect(await shown()).toEqual([`◎ /goal: ${LONG_LINE}`])
+  answer = '\n"Finire tutta\nla lista."\n\nWait, let me put it in Italian: ...'
   await tell({ met: false, condition: LONG, reason: 'Not yet' })
   expect(asked.length).toBe(2)
-  expect(await shown()).toEqual(['◎ Obiettivo: Finire tutta la lista'])
+  expect(await shown()).toEqual(['◎ /goal: Finire tutta la lista'])
   await tell({ met: false, condition: LONG, reason: 'Not yet' })
   expect(asked.length).toBe(2)
-  expect(await shown()).toEqual(['◎ Obiettivo: Finire tutta la lista'])
+  expect(await shown()).toEqual(['◎ /goal: Finire tutta la lista'])
+
+  // Told again while the first answer is on its way, it is asked for once.
+  wait = 5_000
+  await tell({ met: false, sentinel: true, condition: `${LONG}, twice` })
+  await tell({ met: false, condition: `${LONG}, twice`, reason: 'Not yet' })
+  expect(asked.length).toBe(3)
+  expect(await shown()).toEqual([`◎ /goal: ${LONG_LINE}, twice`])
+  await clock.advance(10_000)
+  expect(asked.length).toBe(3)
+  expect(await shown()).toEqual(['◎ /goal: Finire tutta la lista'])
 
   // Another takes its place, with its own words, even while Haiku says the one
   // before; taken away, it goes at once.
-  wait = 5_000
-  await tell({ met: false, sentinel: true, condition: `${LONG}, twice` })
-  expect(asked.length).toBe(3)
-  // An ask that fails after another was answered leaves the words said.
-  await tell({ met: false, condition: `${LONG}, twice`, reason: 'Not yet' })
-  answer = null
-  await tell({ met: false, condition: `${LONG}, twice`, reason: 'Not yet' })
-  expect(asked.length).toBe(5)
-  await clock.advance(10_000)
-  expect(await shown()).toEqual(['◎ Obiettivo: Finire tutta la lista'])
   answer = 'Too late'
   await tell({ met: false, sentinel: true, condition: `${LONG}, again` })
   await tell({ met: false, sentinel: true, condition: 'Another' })
   await clock.advance(10_000)
-  expect(await shown()).toEqual(['◎ Obiettivo: Another'])
+  expect(await shown()).toEqual(['◎ /goal: Another'])
   await tell({ met: true, sentinel: true, condition: 'Another' })
   expect(await shown()).toEqual([])
 
@@ -1012,22 +1012,24 @@ test('the goal stands under the bar, in a few words', async ($, on) => {
     file += `\n${JSON.stringify({ attachment: { type: 'goal_status', met: false, condition } })}\n`
   }
   await clock.advance(100)
-  expect(await shown()).toEqual(['◎ Obiettivo: Second'])
+  expect(await shown()).toEqual(['◎ /goal: Second'])
   await clock.advance(1_000)
-  expect(await shown()).toEqual(['◎ Obiettivo: Second'])
+  expect(await shown()).toEqual(['◎ /goal: Second'])
   await tell({ met: true, sentinel: true, condition: 'Second' })
 
   // In any other language the labels are English.
   language = 'en'
   await set()
-  for (const [row, says] of [
-    [{ met: false, sentinel: true }, '◎ Goal: Ends'],
-    [{ met: true }, '✓ Goal reached: Ends'],
-    [{ met: true, unfinished: true }, '■ Goal stopped: Ends'],
-    [{ met: false, failed: true }, '✕ Goal out of reach: Ends'],
+  for (const [row, says, color] of [
+    [{ met: false, sentinel: true }, '◎ /goal: Ends', 'claude'],
+    [{ met: true }, '✓ /goal reached: Ends', 'success'],
+    [{ met: true, unfinished: true }, '■ /goal stopped: Ends', 'warning'],
+    [{ met: false, failed: true }, '✕ /goal out of reach: Ends', 'error'],
   ] as const) {
     await tell({ ...row, condition: 'Ends' })
-    expect((await ui.findAll({ type: 'Text', text: /^. Goal/ })).map(one => one.text)).toEqual([says])
+    expect((await ui.findAll({ type: 'Text', text: /^. \/goal/ })).map(one => one.text)).toEqual([says])
+    // The name of the command is of the colour of its mark.
+    expect((await ui.findAll({ type: 'Text', text: /^\/goal/ })).map(one => one.props.color)).toEqual([color])
   }
   await user()
 

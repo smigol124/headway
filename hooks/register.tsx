@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
-import type { Activity, Agent, Asked, Checkpoint, Goal, Line, Plan, Work } from '../types'
+import type { Activity, Agent, Asked, Checkpoint, Goal, Job, Line, Plan, Work } from '../types'
 
 const OWN_TOOL = 'mcp__headway__set'
 const MAX = 12
@@ -115,6 +115,9 @@ const agents = atom(
   [] as Agent[],
   { shape: 'agents-1' },
 )
+const jobs = atom({ plugin: 'headway', key: 'jobs' } as const, [] as Job[], {
+  shape: 'jobs-1',
+})
 const NO_GOAL: Goal = { condition: '', words: '', status: 'active' }
 const goal = atom({ plugin: 'headway', key: 'goal' } as const, NO_GOAL, {
   shape: 'goal-1',
@@ -162,10 +165,10 @@ const words = atom(
 const TEXT = {
   en: {
     goal: {
-      active: 'Goal:',
-      met: 'Goal reached:',
-      stopped: 'Goal stopped:',
-      failed: 'Goal out of reach:',
+      active: '/goal:',
+      met: '/goal reached:',
+      stopped: '/goal stopped:',
+      failed: '/goal out of reach:',
     },
     show: 'Show the steps',
     hide: 'Hide the steps',
@@ -190,7 +193,7 @@ const TEXT = {
     about: [
       'While the bar is open, a model sums up what the session is doing, about every 15 seconds, and puts in your language the titles and notes written in another. Closed too, it sees to the title of the work and shortens long goals. It gets titles, notes, tasks of the subagents, descriptions of the commands, names of tools and files: never the commands or what is in the files.',
       'Each request counts towards your usage',
-      ': very little with Haiku, more with the others. With "No" nothing is asked: steps, times, notes and subagents stay, without the activity.',
+      ': very little with Haiku, more with the others. With "No" nothing is asked: steps, times, notes, subagents and work in the background stay, without the activity.',
     ],
     instead: (model: string, chosen: string) =>
       `The last summary used ${model}, not ${chosen}`,
@@ -203,16 +206,18 @@ const TEXT = {
     failed: 'Summary failed',
     coming: 'Coming…',
     quiet: 'No recent activity',
+    behind: 'In the background:',
+    job: 'a command',
     agents: 'Subagents',
     agent: 'Agent',
     more: (count: number) => `+ ${count} more`,
   },
   it: {
     goal: {
-      active: 'Obiettivo:',
-      met: 'Obiettivo raggiunto:',
-      stopped: 'Obiettivo interrotto:',
-      failed: 'Obiettivo irraggiungibile:',
+      active: '/goal:',
+      met: '/goal raggiunto:',
+      stopped: '/goal interrotto:',
+      failed: '/goal irraggiungibile:',
     },
     show: 'Mostra i passi',
     hide: 'Nascondi i passi',
@@ -237,7 +242,7 @@ const TEXT = {
     about: [
       'Con la barra aperta un modello riassume che cosa fa la sessione, circa ogni 15 secondi, e mette nella tua lingua titoli e note scritti in un’altra. Anche da chiusa guarda il titolo del lavoro e accorcia i goal lunghi. Riceve titoli, note, compiti dei subagenti, descrizioni dei comandi, nomi di strumenti e file: mai i comandi o il contenuto dei file.',
       'Ogni richiesta conta nei tuoi consumi',
-      ': pochissimo con Haiku, di più con gli altri. Con «No» non ne parte nessuna: restano passi, tempi, note e subagenti, senza le attività.',
+      ': pochissimo con Haiku, di più con gli altri. Con «No» non ne parte nessuna: restano passi, tempi, note, subagenti e lavori in sottofondo, senza le attività.',
     ],
     instead: (model: string, chosen: string) =>
       `L'ultimo riassunto ha usato ${model}, non ${chosen}`,
@@ -250,6 +255,8 @@ const TEXT = {
     failed: 'Riassunto non riuscito',
     coming: 'In arrivo…',
     quiet: 'Nessuna attività recente',
+    behind: 'In sottofondo:',
+    job: 'un comando',
     agents: 'Subagenti',
     agent: 'Agente',
     more: (count: number) => (count === 1 ? '+ 1 altro' : `+ ${count} altri`),
@@ -285,6 +292,10 @@ const GOAL_LOOK = {
 // Their `description` says what the call does. Elsewhere, as on a card or an
 // event, it is the content itself.
 const TELLS = ['Bash', 'PowerShell', 'Agent', 'Monitor']
+
+// What is left to run by itself, by the engine's names. A subagent has its place beside the step.
+const JOBS = ['shell', 'monitor', 'MCP task']
+const MOST_JOBS = 3
 
 // Prompts that are not the user moving on.
 const NOT_USER = [
@@ -352,13 +363,6 @@ const WIDER = 120
 // on a line of its own.
 const TITLE = 24
 
-const textOf = async ($: EngineInterface) => {
-  const code =
-    settings.language === 'auto' ? await read($, language) : settings.language
-
-  return TEXT[code?.toLowerCase().startsWith('it') ? 'it' : 'en']
-}
-
 // Nobody sees a plain `claude -p`: nothing is asked for it.
 const mayAsk = async ($: EngineInterface) =>
   settings.summaries && (await $.session.surfaces()).length > 0
@@ -375,9 +379,25 @@ const isLanguage = (one: unknown): one is string => {
   }
 }
 
+// Until the session tells its own, as after /clear, the last one used here.
+const languageNow = async ($: EngineInterface) => {
+  const code =
+    (await read($, language)) ??
+    (await $.store.get('language').catch(() => undefined))
+
+  return isLanguage(code) ? code : null
+}
+
+const textOf = async ($: EngineInterface) => {
+  const code =
+    settings.language === 'auto' ? await languageNow($) : settings.language
+
+  return TEXT[code?.toLowerCase().startsWith('it') ? 'it' : 'en']
+}
+
 // For the small model, which takes some codes for something else.
 const spokenIn = async ($: EngineInterface) => {
-  const code = await read($, language)
+  const code = await languageNow($)
 
   return code === null
     ? undefined
@@ -687,6 +707,26 @@ const tellSoon = ($: EngineInterface) => {
   })
 }
 
+const isLong = ({ condition, words }: Goal) =>
+  words === '' && condition.length > SHORT
+
+const sayGoal = async ($: EngineInterface) => {
+  const now = await read($, goal)
+  if (!isLong(now) || !(await mayAsk($))) return
+
+  const said = await ask($, ASK_GOAL, `<goal>\n${now.condition}\n</goal>`)
+  if (!said.isAnswered) return
+
+  // What may follow is the model thinking aloud.
+  const words = titleOf(said.text.trim().split(/\n\s*\n/)[0] ?? '')
+  await update(
+    $,
+    goal,
+    one => (one.condition === now.condition ? { ...one, words } : one),
+    { lasts: 'transcript' },
+  )
+}
+
 // Sees to the language of the texts of the session that are on show: with the band
 // closed, the title of the work alone. One without an answer stays as it is, and is
 // looked at again the next time.
@@ -701,6 +741,7 @@ const check = async ($: EngineInterface) => {
         title,
         ...steps.flatMap(one => [one.title, one.note ?? '']),
         ...(settings.subagents ? await read($, agents) : []).map(one => one.title),
+        ...(await read($, jobs)).map(one => one.text),
       ]
   const known = await read($, words)
   const texts = [...new Set(shown)].filter(
@@ -745,7 +786,10 @@ const check = async ($: EngineInterface) => {
 // One at a time: a text is not looked at twice while its answer is on its way.
 let checking = Promise.resolve()
 const checkSoon = ($: EngineInterface) => {
-  checking = checking.then(() => check($)).catch(() => {})
+  checking = checking
+    .then(() => sayGoal($))
+    .then(() => check($))
+    .catch(() => {})
 }
 
 // The step a subagent works for: the only one under way, or the one the small model picks by
@@ -782,85 +826,90 @@ const place = async ($: EngineInterface, { id, title }: Agent) => {
   }
 }
 
-// The goal in a row of the transcript, or null when the row is another.
-const goalIn = (row: string) => {
-  try {
-    const { attachment } = JSON.parse(row)
+type Row = {
+  uuid?: string
+  parentUuid?: string | null
+  isSidechain?: boolean
+  attachment?: {
+    type?: string
+    condition?: unknown
+    met?: boolean
+    sentinel?: boolean
+    unfinished?: boolean
+    failed?: boolean
+  }
+}
 
-    return attachment?.type === 'goal_status' &&
-      typeof attachment.condition === 'string'
-      ? (attachment as {
-          condition: string
-          met?: boolean
-          sentinel?: boolean
-          unfinished?: boolean
-          failed?: boolean
-        })
-      : null
+// A row of the transcript, or null while it is still being written.
+const rowIn = (line: string): Row | null => {
+  try {
+    return JSON.parse(line)
   } catch {
     return null
   }
 }
 
+// The goal in a row of the transcript, or null when the row is another.
+const goalIn = (row: Row | null) => {
+  const { type, condition, ...rest } = row?.attachment ?? {}
+
+  return type === 'goal_status' && typeof condition === 'string'
+    ? { ...rest, condition: oneLine(condition) }
+    : null
+}
+
 const showGoal = async (
   $: EngineInterface,
-  path: string,
-  from: number,
-  tries: number,
-): Promise<void> => {
-  const text = await $.fs
-    .read(path, { offset: from, length: 4 * 1024 * 1024 })
-    .catch(() => '')
-  const row = text.split('\n').map(goalIn).findLast(one => one !== null)
-
-  if (!row) {
-    if (tries > 1) showGoalSoon($, path, from, tries - 1)
-    return
-  }
+  row: NonNullable<ReturnType<typeof goalIn>>,
+) => {
+  const { condition } = row
   // Met without a check: the user took it away.
-  if (row.met && row.sentinel) {
-    await update($, goal, () => NO_GOAL, { lasts: 'transcript' })
-    return
-  }
-
-  const condition = oneLine(row.condition)
-  const before = await read($, goal)
-  const now: Goal = {
-    condition,
-    words: before.condition === condition ? before.words : '',
-    status: row.failed
-      ? 'failed'
-      : row.met
-        ? row.unfinished
-          ? 'stopped'
-          : 'met'
-        : 'active',
-  }
-  await update($, goal, () => now, { lasts: 'transcript' })
-
-  if (now.words !== '' || condition.length <= SHORT || !(await mayAsk($))) return
-
-  const said = await ask($, ASK_GOAL, `<goal>\n${row.condition}\n</goal>`)
-  if (!said.isAnswered) return
-
-  const words = titleOf(said.text)
+  const isGone = row.met && row.sentinel
+  const status = row.failed
+    ? 'failed'
+    : row.met
+      ? row.unfinished
+        ? 'stopped'
+        : 'met'
+      : 'active'
 
   await update(
     $,
     goal,
-    one => (one.condition === condition ? { ...one, words } : one),
+    (before): Goal =>
+      isGone
+        ? NO_GOAL
+        : {
+            condition,
+            words: before.condition === condition ? before.words : '',
+            status,
+          },
     { lasts: 'transcript' },
   )
+  checkSoon($)
 }
 
-const showGoalSoon = (
+// The most bytes to read at a time: a read gives up to 4 MiB, and a character cut at
+// its edge comes out longer than it was.
+const PART = 4_000_000
+
+const awaitGoal = (
   $: EngineInterface,
   path: string,
   from: number,
   tries: number,
 ) => {
-  $.clock.after(500, () => {
-    showGoal($, path, from, tries).catch(() => {})
+  $.clock.after(500, async () => {
+    const text = await $.fs
+      .read(path, { offset: from, length: PART })
+      .catch(() => '')
+    const row = text
+      .split('\n')
+      .map(line => goalIn(rowIn(line)))
+      .findLast(one => one !== null)
+
+    if (row) await showGoal($, row).catch(() => {})
+    else if (tries > 1) awaitGoal($, path, from, tries - 1)
   })
 }
 
@@ -868,14 +917,59 @@ const showGoalSoon = (
 // (2.1.358), and the event of the goal's rows comes without what they say. They are
 // read in the transcript, where each is written a moment later: from where the file
 // ends now, so that the goal of before is not taken for it.
-// ponytail: a goal set before the mod was loaded shows from its next check.
+let followed = 0
 const followGoal = async ($: EngineInterface) => {
+  followed++
   const { transcriptPath } = await $.session.info()
   const from = await $.fs.stat(transcriptPath).then(
     one => one.size,
     () => 0,
   )
-  showGoalSoon($, transcriptPath, from, 6)
+  awaitGoal($, transcriptPath, from, 6)
+}
+
+// The last goal of the conversation, found back along its messages: a rewind in a
+// terminal leaves in the file those it took away. A compaction starts them anew, and
+// writes a goal in force again.
+// ponytail: 32 MB back at most; in ten long sessions one in force was within 24.
+const lastGoal = async ($: EngineInterface, path: string) => {
+  let { size: end } = await $.fs.stat(path)
+  let wanted: string | undefined
+  let cut = ''
+
+  for (let part = 0; part < 8 && end > 0; part++) {
+    const from = Math.max(0, end - PART)
+    const text = await $.fs.read(path, { offset: from, length: end - from })
+    const lines = (text + cut).split('\n')
+    cut = from > 0 ? (lines.shift() ?? '') : ''
+    end = from
+
+    for (const line of lines.reverse()) {
+      // Most need not be parsed: some hold whole requests.
+      if (wanted !== undefined && !line.includes(wanted)) continue
+      const row = rowIn(line)
+      if (!row?.uuid || row.isSidechain) continue
+      if (wanted !== undefined && row.uuid !== wanted) continue
+      const found = goalIn(row)
+      if (found || !row.parentUuid) return found
+      wanted = row.parentUuid
+    }
+  }
+
+  return null
+}
+
+// What is kept with the conversation is written as a turn ends: of a session closed in
+// the middle of one, or that had no headway yet, only the transcript knows the goal.
+const findGoal = async ($: EngineInterface) => {
+  const before = followed
+  const row = await lastGoal($, (await $.session.info()).transcriptPath)
+  if (!row || followed !== before) return
+
+  // One that ended says so in its own place alone: the user may have moved on since.
+  const isOver = row.met || row.failed
+  const isShown = (await read($, goal)).condition === row.condition
+  await showGoal($, isOver && !isShown ? { ...row, met: true, sentinel: true } : row)
 }
 
 export const register: Register = on => {
@@ -940,8 +1034,6 @@ export const register: Register = on => {
     await loadSettings($)
     // Settled here: chosen later, it is for the sessions to come.
     await update($, isOpen, now => now ?? settings.open)
-    const last = await $.store.get('language').catch(() => undefined)
-    if (isLanguage(last)) await update($, language, now => now ?? last)
     // Taken up after it was closed, the session was not working in between.
     const { state } = await $.session.info()
     if (state?.status !== 'busy' && (await read($, work)).since !== undefined) {
@@ -950,6 +1042,8 @@ export const register: Register = on => {
     $.clock.every(60_000, () => {
       update($, minutes, now => now + 1).catch(() => {})
     })
+    // Not waited for: the first turn waits for this event.
+    findGoal($).catch(() => {})
 
     return next(e)
   })
@@ -979,6 +1073,36 @@ export const register: Register = on => {
         if (await isOpenNow($)) tellSoon($)
       }
     }
+    if (e.tool === 'TaskStop') {
+      const { task_id: id, shell_id: old } = e as Record<string, unknown>
+      await update($, jobs, all => all.filter(one => one.id !== (id ?? old)))
+    }
+
+    const said = await next(e)
+    const { backgroundTaskId: id } = Object(said.result) as Record<string, unknown>
+    if (typeof id === 'string' && e.agentId === undefined) {
+      const { description } = e as Record<string, unknown>
+      const text = typeof description === 'string' ? oneLine(description) : ''
+      await update($, jobs, all => [...all.filter(one => one.id !== id), { id, text }])
+      checkSoon($)
+    }
+
+    return said
+  })
+
+  // As the session stops, the engine says what it leaves to run: this is the rule, and
+  // what is heard in between only keeps the row true until then.
+  // ponytail: of a turn stopped by the user nothing is said, until the next one ends.
+  on('classic.Stop', async ($, e, next) => {
+    const left = (e.background_tasks ?? []).filter(one => JOBS.includes(one.type))
+    await update($, jobs, () =>
+      left.map(({ id, description, command }) => ({
+        id,
+        // Where the session gave none, the engine puts the command itself.
+        text: description === command ? '' : oneLine(description),
+      })),
+    )
+    checkSoon($)
 
     return next(e)
   })
@@ -999,10 +1123,14 @@ export const register: Register = on => {
       }
     }
 
-    if (isLanguage(spoken) && spoken !== (await read($, language))) {
+    if (isLanguage(spoken)) {
+      const last = await languageNow($)
       await update($, language, () => spoken)
-      await update($, words, () => ({}), { lasts: 'transcript' })
-      await $.store.set('language', spoken).catch(() => {})
+
+      if (spoken !== last) {
+        await update($, words, () => ({}), { lasts: 'transcript' })
+        await $.store.set('language', spoken).catch(() => {})
+      }
     }
 
     const now = await $.clock.now()
@@ -1120,6 +1248,12 @@ export const register: Register = on => {
 
   // Finished work leaves the band when the user moves on, and so does a goal that ended.
   on('prompt.submit', async ($, e, next) => {
+    // A watch tells what it sees too: only what ended has a status.
+    if (e.origin?.kind === 'task-notification' && e.text.includes('<status>')) {
+      await update($, jobs, all =>
+        all.filter(one => !e.text.includes(`<task-id>${one.id}<`)),
+      )
+    }
     if (e.isMeta || NOT_USER.includes(e.origin?.kind ?? '')) return next(e)
 
     const { steps } = await read($, plan)
@@ -1307,11 +1441,17 @@ export const register: Register = on => {
         {steps.length > 0 && row}
         {steps.length > 0 && open && isTight && title}
         {aim.condition !== '' && (
-          <Text wrap={wrap}>
+          // As it was written it may be a page long, and would hide the steps.
+          <Text
+            wrap={wrap}
+            maxLines={wrap === 'wrap' && isLong(aim) ? 2 : undefined}
+          >
             <Text color={GOAL_LOOK[aim.status].color}>
               {GOAL_LOOK[aim.status].mark}
             </Text>{' '}
-            <Text dimColor>{says.goal[aim.status]}</Text>{' '}
+            <Text color={GOAL_LOOK[aim.status].color}>
+              {says.goal[aim.status]}
+            </Text>{' '}
             {aim.words || aim.condition}
           </Text>
         )}
@@ -1329,16 +1469,17 @@ export const register: Register = on => {
     const helpers = (await read($, agents)).filter(
       one => subagents && isIn(currents, one.step),
     )
+    const behind = await read($, jobs)
     // Without the summaries there may be nothing to put beside the steps.
-    const isBeside = currents.length > 0 && (summaries || helpers.length > 0)
-    const isWide =
-      e.props.bodyColumns >= WIDE && (summaries || helpers.length > 0)
+    const hasMore = summaries || helpers.length > 0 || behind.length > 0
+    const isBeside = currents.length > 0 && hasMore
+    const isWide = e.props.bodyColumns >= WIDE && hasMore
     const isWider =
       e.props.bodyColumns >= WIDER && summaries && helpers.length > 0
     const width = isWide ? (isWider ? '34%' : '50%') : '100%'
     // As tall as the steps beside it, five rows at least; with more under way, each has its title.
     const isOne = currents.length === 1
-    const rows = Math.max(5, steps.length)
+    const rows = Math.max(5, steps.length) - Math.min(behind.length, MOST_JOBS)
     const each = isOne ? rows : Math.max(2, Math.floor(rows / currents.length) - 1)
 
     // The model chosen may be put aside by the machine's own configuration, or refused.
@@ -1354,6 +1495,7 @@ export const register: Register = on => {
       settings = settingsFrom({ ...settings, [key]: chosen })
       await $.store.set('settings', settings)
       $.ui.invalidate('ui.render')
+      checkSoon($)
     }
 
     // Over 240 px the band scrolls, and VS Code presses every control into its row
@@ -1520,9 +1662,11 @@ export const register: Register = on => {
                           </Text>
                         )}
                         {isOne && isFailed && <Text dimColor>{says.failed}</Text>}
-                        {summaries && own.length === 0 && !isFailed && (
+                        {summaries && own.length === 0 && !isFailed && behind.length === 0 && (
                           <Text dimColor>
-                            {isOne && its.length === 0 ? says.coming : says.quiet}
+                            {isOne && its.length === 0 && clock.since !== undefined
+                              ? says.coming
+                              : says.quiet}
                           </Text>
                         )}
                         {own
@@ -1573,6 +1717,20 @@ export const register: Register = on => {
                   </Box>
                 )
               })}
+              {behind.length > 0 && (
+                <Box flexDirection="column">
+                  {behind.slice(0, MOST_JOBS).map(({ text }) => (
+                    <Text wrap={wrap}>
+                      <Text color="claude">◐</Text>{' '}
+                      <Text dimColor>{says.behind}</Text>{' '}
+                      {inTheirs(text) || says.job}
+                    </Text>
+                  ))}
+                  {behind.length > MOST_JOBS && (
+                    <Text dimColor>{says.more(behind.length - MOST_JOBS)}</Text>
+                  )}
+                </Box>
+              )}
             </Box>
           )}
         </Box>

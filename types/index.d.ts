@@ -35,6 +35,9 @@ export type Agent = {
   lines: string[]
 }
 
+// A command or a watch left to run by itself. Without a text the session gave none.
+export type Job = { id: string; text: string }
+
 // What /goal asked the session to reach: as it was written, and in a few words
 // once the small model has said them. A goal may also end without being met: by a rule of its
 // own, such as "or stop after 20 turns", or because it cannot be.
@@ -55,6 +58,7 @@ declare module 'claude-code' {
       work: Shaped<Work>
       activity: Shaped<Activity>
       agents: Shaped<Agent[]>
+      jobs: Shaped<Job[]>
       goal: Shaped<Goal>
       isOpen: boolean | null
       language: string | null

@@ -20,6 +20,7 @@ Steps                          Total 24 min   Activity of the step · Filters   
 - **Steps:** each with the time it took, and a note on what came of it. Only work counts, not the time Claude waits for you.
 - **Activity:** what is being done for each step under way, in a few words, written by a small model of your choice.
 - **Subagents:** beside the step they work for.
+- **In the background:** commands left to run by themselves, by their description, until they end.
 - **Goal:** what you set with `/goal`, and whether it was reached.
 
 You do nothing to fill it: Claude does, in any work of three or more steps.
@@ -54,7 +55,7 @@ Open the bar, which is there once Claude has set its steps, and press the gear. 
 | --- | --- | --- |
 | Long texts | Cut to one row | "In full" lets titles, notes and activities go on to more rows while the bar is open. |
 | In new sessions | Closed | "Open" opens the bar in every new session, without pressing the caret. |
-| Summaries of the activity | Yes | With "No" no model is asked for anything: the steps, their times, their notes and the subagents stay, the activity goes, and every text stays in the language it was written in. The "?" beside it tells what the summaries are and what they cost. |
+| Summaries of the activity | Yes | With "No" no model is asked for anything: the steps, their times, their notes, the subagents and what runs in the background stay, the activity goes, and every text stays in the language it was written in. The "?" beside it tells what the summaries are and what they cost. |
 | Model for the summaries | Latest Haiku | The models of Claude Code's own menu. "Latest" moves on to a new version by itself; a single version stays that one. Haiku costs by far the least, and is what the summaries were tuned on. If a request goes to another model, or fails, the settings say so. |
 | Subagents | Shown | Shows the subagents beside the steps. |
 | Language of the labels | Automatic | Follows the conversation: Italian, or English for any other language. This is for the bar's own words; everything else is in the language you speak. |
@@ -71,13 +72,14 @@ The summaries are asked with your own Claude account, and count towards its usag
 
 Of what Claude does, it never gets the commands, the search patterns, the web addresses, the contents of files or the prompts of the subagents. Titles, notes and descriptions are Claude's own words, though: whatever Claude writes there, the model reads. Claude is told to keep passwords and keys out of them.
 
-**When it is asked.** While the bar is open: about every 15 seconds for the activity, if there is something new, and once for each new title and note, to see whether it is in your language; one that is not is translated, with a request of its own. While it is closed: once for the title of the work, to shorten a long goal, and to pick the step of a subagent when more than one is under way. In a script that runs `claude -p`, where nobody sees the bar: never.
+**When it is asked.** While the bar is open: about every 15 seconds for the activity, if there is something new, and once for each new title, note and command left in the background, to see whether it is in your language; one that is not is translated, with a request of its own. While it is closed: once for the title of the work, to shorten a long goal, and to pick the step of a subagent when more than one is under way. In a script that runs `claude -p`, where nobody sees the bar: never.
 
 ## Good to know
 
 - Seen at work in VS Code on Windows only. Mods are a young part of Claude Code: an update may break this one until it is adapted.
 - The line "From the headway plugin" is Claude Code's own, and a plugin cannot remove it.
 - The menu of the models comes from a file Claude Code keeps for its own (`cache/model-catalog` in its configuration folder). It is read while the settings are out, for the names of the models alone. Should it be missing, the menu has the latest Haiku, Sonnet, Opus and Fable.
+- The goal is read in the conversation's own file, on your machine, because Claude Code offers a plugin no other way: what is added to it as a goal changes, and, when a session starts, back to the last goal. Nothing else is taken from it. A goal that Claude Code has paused looks like one under way.
 - Only the main conversation fills the bar. Subagents appear in it, but cannot change it.
 - A script that runs `claude -p` gets the bar's tool too, and may call it though nobody sees it.
 
