@@ -23,7 +23,7 @@ Steps                          Total 24 min   Activity of the step · Filters   
 - **In the background:** commands left to run by themselves, by their description, until they end.
 - **Goal:** what you set with `/goal`, and whether it was reached.
 
-You do nothing to fill it: Claude does, in any work of three or more steps.
+You do nothing to fill it: Claude does, in any work of three or more steps. What you ask while it works goes on the bar too, as soon as Claude reads it.
 
 ## Install
 
@@ -73,6 +73,15 @@ The summaries are asked with your own Claude account, and count towards its usag
 Of what Claude does, it never gets the commands, the search patterns, the web addresses, the contents of files or the prompts of the subagents. Titles, notes and descriptions are Claude's own words, though: whatever Claude writes there, the model reads. Claude is told to keep passwords and keys out of them.
 
 **When it is asked.** While the bar is open: about every 15 seconds for the activity, if there is something new, and once for each new title, note and command left in the background, to see whether it is in your language; one that is not is translated, with a request of its own. While it is closed: once for the title of the work, to shorten a long goal, and to pick the step of a subagent when more than one is under way. In a script that runs `claude -p`, where nobody sees the bar: never.
+
+## What headway tells Claude
+
+Claude always has the rule to fill the bar. While steps are unfinished, headway adds two reminders, for Claude alone: you do not see them in the conversation.
+
+- **With each message of yours:** if it changes the work, put it on the bar before going on; if it does not, leave the bar as it is.
+- **After the conversation is compacted:** the steps as they are, so that they keep their names, and with them their times and notes.
+
+They are fixed texts of under 200 tokens, plus the names of the steps in the second, and make no request of their own.
 
 ## Good to know
 

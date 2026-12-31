@@ -96,6 +96,14 @@ const isOf = (model: string, choice: string) => {
 const RULE = `# Progress bar
 The user follows this session on a bar above the prompt, and only you fill it, with ${OWN_TOOL}. Call it before anything else in any work of three or more steps, however easy, such as writing some code, testing it and documenting it; then as soon as each step ends or the plan changes, before going on, and once more when the last one ends. Not for a question or a quick change. Only the main conversation calls it.`
 
+// Beside what the user writes while steps are unfinished. Without it the bar followed at once
+// one time in four, and at times hours later; with it, each time, and what changes no plan
+// changed no step (measured on real sessions, 2026-12-31).
+const WRITTEN = `The user has just written, and the bar above the prompt still shows them the steps as they were before. If what they wrote adds, drops or redirects work, even work for later, call ${OWN_TOOL} now, before going on, so that they see it was taken in: change only what their words change, and keep the title of the work and of every other step word for word. If they move on to other work, that has nothing to do with these steps, fill the bar anew for it, with its own title and steps. If it changes nothing, leave the bar as it is and say nothing of this.`
+// After a compaction, whose summary may tell the steps in other words: a step is known by
+// its title, and with another it loses its time and its note.
+const SHORTENED = `The conversation has just been shortened, and the bar above the prompt still shows the user these steps. When you next call ${OWN_TOOL}, keep the title of the work and of every step word for word, and add what the user has asked for since and is not among them.`
+
 const NO_PLAN: Plan = { title: '', from: 0, steps: [] }
 const plan = atom({ plugin: 'headway', key: 'plan' } as const, NO_PLAN, {
   shape: 'plan-1',
@@ -445,6 +453,9 @@ const currentsOf = (steps: Checkpoint[]) => {
     ? under
     : steps.filter(one => one.status === 'pending').slice(0, 1)
 }
+
+const isUnfinished = (steps: Checkpoint[]) =>
+  steps.some(one => one.status !== 'done')
 
 const isIn = (steps: Checkpoint[], title: string) =>
   steps.some(one => one.title === title)
@@ -1265,7 +1276,32 @@ export const register: Register = on => {
       await update($, goal, () => NO_GOAL, { lasts: 'transcript' })
     }
 
-    return next(e)
+    return next(
+      isUnfinished(steps) && e.command === undefined
+        ? { ...e, context: [...(e.context ?? []), WRITTEN] }
+        : e,
+    )
+  })
+
+  on('session.compact', async ($, e, next) => {
+    const said = await next(e)
+    const { title, steps } = await read($, plan)
+
+    // One made ahead of time changes nothing yet: it is told again as it is put in place.
+    if (
+      e.agentId === undefined &&
+      e.trigger !== 'precompute' &&
+      said.skip === undefined &&
+      isUnfinished(steps)
+    ) {
+      const list = steps.map(one => `- ${one.status}: ${one.title}`)
+      const text = [SHORTENED, `Work: ${title}`, ...list].join('\n')
+      await $.session
+        .append({ message: { type: 'user', content: [{ type: 'text', text }] } })
+        .catch(() => {})
+    }
+
+    return said
   })
 
   on('session.append', { door: 'attachment' }, async ($, e, next) => {
