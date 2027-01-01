@@ -556,7 +556,7 @@ test('without the summaries no model is asked, and the subagents stay', async ($
   // All done, there is nothing beside the steps, as before.
   await set('done', 'done', 'done')
   expect(await widths(ui)).toEqual(['100%'])
-  expect(three.slice(three.lastIndexOf('< 1 min') + 1)).toEqual(['Step 2', 'Subagents', '◐ Second', '◐'])
+  expect(three.slice(three.lastIndexOf('2 min') + 1)).toEqual(['Step 2', 'Subagents', '◐ Second', '◐'])
   expect(k.asked).toEqual([])
 })
 
@@ -863,6 +863,7 @@ test('the rule goes to who has the tool, after what is there', async ($, on) => 
   expect(mine.slice(0, 2)).toEqual(theirs as never)
   expect(mine.slice(2).map(({ id, scope }) => [id, scope])).toEqual([['headway:rule', 'session']])
   expect(mine[2]?.text.includes('mcp__headway__set')).toBe(true)
+  expect(mine[2]?.text).toMatch(/end your turn with steps unfinished.*need something from the user.*waiting: whom or what/)
 })
 
 test('its title is put in the language of the user, once', async ($, on) => {

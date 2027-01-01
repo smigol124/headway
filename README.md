@@ -10,20 +10,41 @@ Press the caret to open it. A gear beside the caret then opens the [settings](#s
 
 ```text
 Steps                          Total 24 min   Activity of the step · Filters       Subagents
-✓ Read the current page · 3 lists     6 min   ◐ Adjusting how totals are computed  ◐ Check the old totals
-✓ Totals by month · tests pass       14 min   ✓ Looking for where they are used      Comparing with last year
-◐ Filters                             4 min                                        ✓ Find similar pages
-○ Guide
-○ Release
+◐ Filters                             4 min   ◐ Adjusting how totals are computed  ◐ Check the old totals
+○ Guide                                       ✓ Looking for where they are used      Comparing with last year
+○ Release                                                                          ✓ Find similar pages
+✓ Totals by month · tests pass       14 min
+✓ Read the current page · 3 lists     6 min
 ```
 
-- **Steps:** each with the time it took, and a note on what came of it. Only work counts, not the time Claude waits for you.
+- **Waiting:** a row under the bar, closed or open, says when the session waits, and for whom. See [below](#when-the-session-waits).
+- **Steps:** each with the time it took, and a note on what came of it. Only work counts, not the time Claude waits for you. What is under way comes first, then what is next, then what is done, from the last.
 - **Activity:** what is being done for each step under way, in a few words, written by a small model of your choice.
 - **Subagents:** beside the activity, each with the step it works for.
 - **In the background:** commands left to run by themselves, by their description, until they end.
 - **Goal:** what you set with `/goal`, and whether it was reached.
 
 You do nothing to fill it: Claude does, in any work of three or more steps. What you ask while it works goes on the bar too, as soon as Claude reads it.
+
+## When the session waits
+
+```text
+2/5  ━━━━━━  ━━━━━━  ━━━━━━  ━━━━━━  ━━━━━━   Monthly expenses page   ⌃
+⏸ Waits for you: which months to show
+```
+
+| The row says | When |
+| --- | --- |
+| Waits for you: an answer, or a permission | A question or a request for permission is open. |
+| Waits for you: … | Claude needs something from you, and says what. |
+| Goes on, and asks you: … | The same, while it works on the rest. |
+| Waits for another session: … | Claude says so, until that session writes. |
+| Waits for: … | Claude says what has to end or arrive. |
+| Goes on by itself at 18:30 | It has booked a wake-up. |
+| Your turn, or it waits for: … | It stopped with steps unfinished, and has left a command running or written to another session, but did not say whether it waits for it. |
+| Your turn | It stopped with steps unfinished, and nothing else is going on. |
+
+What is for you is in the colour of warnings. The first row and the booked wake-ups come from Claude Code itself; the rows with a "…" are Claude's own words, and it may forget them: then one of the last two stands in their place. Without steps there is no bar, and so no row.
 
 ## Install
 
@@ -66,13 +87,13 @@ Open the bar, which is there once Claude has set its steps, and press the gear. 
 
 The summaries are asked with your own Claude account, and count towards its usage. The model gets:
 
-- the language you speak, the titles of the work and of its steps, their notes, and the short description of each subagent's task;
+- the language you speak, the titles of the work and of its steps, their notes, what the session says it waits for, and the short description of each subagent's task;
 - the names of the tools and files used, and the descriptions Claude writes of its commands;
 - the goal, when it is longer than 60 characters, as you wrote it.
 
 Of what Claude does, it never gets the commands, the search patterns, the web addresses, the contents of files or the prompts of the subagents. Titles, notes and descriptions are Claude's own words, though: whatever Claude writes there, the model reads. Claude is told to keep passwords and keys out of them.
 
-**When it is asked.** While the bar is open: about every 15 seconds for the activity, if there is something new, and once for each new title, note and command left in the background, to see whether it is in your language; one that is not is translated, with a request of its own. While it is closed: once for the title of the work, to shorten a long goal, and to pick the step of a subagent when more than one is under way. In a script that runs `claude -p`, where nobody sees the bar: never.
+**When it is asked.** While the bar is open: about every 15 seconds for the activity, if there is something new, and once for each new title, note, wait and command left in the background, to see whether it is in your language; one that is not is translated, with a request of its own. While it is closed: once for the title of the work and for each new wait, to shorten a long goal, and to pick the step of a subagent when more than one is under way. In a script that runs `claude -p`, where nobody sees the bar: never.
 
 ## What headway tells Claude
 

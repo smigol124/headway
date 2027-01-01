@@ -1,7 +1,19 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
-import type { Activity, Agent, Asked, Checkpoint, Goal, Job, Line, Plan, Work } from '../types'
+import type {
+  Activity,
+  Agent,
+  Asked,
+  Checkpoint,
+  Goal,
+  Job,
+  Line,
+  Plan,
+  Rest,
+  Wait,
+  Work,
+} from '../types'
 
 const OWN_TOOL = 'mcp__headway__set'
 const MAX = 12
@@ -94,7 +106,8 @@ const isOf = (model: string, choice: string) => {
 // The tool's description says how it is called; this, when. Without it some models
 // left the bar empty (Sonnet 5.6, 2026-12-30).
 const RULE = `# Progress bar
-The user follows this session on a bar above the prompt, and only you fill it, with ${OWN_TOOL}. Call it before anything else in any work of three or more steps, however easy, such as writing some code, testing it and documenting it; then as soon as each step ends or the plan changes, before going on, and once more when the last one ends. Not for a question or a quick change. Only the main conversation calls it.`
+The user follows this session on a bar above the prompt, and only you fill it, with ${OWN_TOOL}. Call it before anything else in any work of three or more steps, however easy, such as writing some code, testing it and documenting it; then as soon as each step ends or the plan changes, before going on, and once more when the last one ends. Not for a question or a quick change. Only the main conversation calls it.
+Before you end your turn with steps unfinished, and as soon as you need something from the user while you go on, call it with waiting: whom or what you wait for.`
 
 // Beside what the user writes while steps are unfinished. Without it the bar followed at once
 // one time in four, and at times hours later; with it, each time, and what changes no plan
@@ -127,6 +140,17 @@ const jobs = atom({ plugin: 'headway', key: 'jobs' } as const, [] as Job[], {
   shape: 'jobs-1',
 })
 const NO_GOAL: Goal = { condition: '', words: '', status: 'active' }
+// What the session says it waits for, until that comes.
+const NO_WAIT: Wait = { who: '', what: '' }
+const wait = atom({ plugin: 'headway', key: 'wait' } as const, NO_WAIT, {
+  shape: 'wait-1',
+})
+// What the engine says of the session, and what may set it going again.
+const rest = atom(
+  { plugin: 'headway', key: 'rest' } as const,
+  { status: 'idle' } as Rest,
+  { shape: 'rest-1' },
+)
 const goal = atom({ plugin: 'headway', key: 'goal' } as const, NO_GOAL, {
   shape: 'goal-1',
 })
@@ -178,6 +202,19 @@ const TEXT = {
       stopped: '/goal stopped:',
       failed: '/goal out of reach:',
     },
+    wait: {
+      permission: 'Waits for you: a permission',
+      answer: 'Waits for you: an answer',
+      user: 'Waits for you:',
+      meanwhile: 'Goes on, and asks you:',
+      session: 'Waits for another session:',
+      other: 'Waits for:',
+      someone: 'another session',
+      turn: 'Your turn',
+      maybe: 'Your turn, or it waits for:',
+      wakes: 'Goes on by itself',
+      at: (time: string) => `Goes on by itself at ${time}`,
+    },
     show: 'Show the steps',
     hide: 'Hide the steps',
     settings: 'Settings',
@@ -199,7 +236,7 @@ const TEXT = {
     latest: (family: string) => `Latest ${family}`,
     explain: 'What the summaries are',
     about: [
-      'While the bar is open, a model sums up what the session is doing, about every 15 seconds, and puts in your language the titles and notes written in another. Closed too, it sees to the title of the work and shortens long goals. It gets titles, notes, tasks of the subagents, descriptions of the commands, names of tools and files: never the commands or what is in the files.',
+      'While the bar is open, a model sums up what the session is doing, about every 15 seconds, and puts in your language the titles and notes written in another. Closed too, it sees to the title of the work and what it waits for, and shortens long goals. It gets titles, notes, what is waited for, tasks of the subagents, descriptions of the commands, names of tools and files: never the commands or what is in the files.',
       'Each request counts towards your usage',
       ': very little with Haiku, more with the others. With "No" nothing is asked: steps, times, notes, subagents and work in the background stay, without the activity.',
     ],
@@ -227,6 +264,19 @@ const TEXT = {
       stopped: '/goal interrotto:',
       failed: '/goal irraggiungibile:',
     },
+    wait: {
+      permission: 'Aspetta te: un permesso',
+      answer: 'Aspetta te: una risposta',
+      user: 'Aspetta te:',
+      meanwhile: 'Va avanti, e intanto ti chiede:',
+      session: "Aspetta un'altra sessione:",
+      other: 'Aspetta:',
+      someone: "un'altra sessione",
+      turn: 'Tocca a te',
+      maybe: 'Tocca a te, oppure aspetta:',
+      wakes: 'Riprende da sola',
+      at: (time: string) => `Riprende da sola alle ${time}`,
+    },
     show: 'Mostra i passi',
     hide: 'Nascondi i passi',
     settings: 'Impostazioni',
@@ -248,7 +298,7 @@ const TEXT = {
     latest: (family: string) => `Ultimo ${family}`,
     explain: 'Che cosa sono i riassunti',
     about: [
-      'Con la barra aperta un modello riassume che cosa fa la sessione, circa ogni 15 secondi, e mette nella tua lingua titoli e note scritti in un’altra. Anche da chiusa guarda il titolo del lavoro e accorcia i goal lunghi. Riceve titoli, note, compiti dei subagenti, descrizioni dei comandi, nomi di strumenti e file: mai i comandi o il contenuto dei file.',
+      'Con la barra aperta un modello riassume che cosa fa la sessione, circa ogni 15 secondi, e mette nella tua lingua titoli e note scritti in un’altra. Anche da chiusa guarda il titolo del lavoro e che cosa aspetta, e accorcia i goal lunghi. Riceve titoli, note, attese, compiti dei subagenti, descrizioni dei comandi, nomi di strumenti e file: mai i comandi o il contenuto dei file.',
       'Ogni richiesta conta nei tuoi consumi',
       ': pochissimo con Haiku, di più con gli altri. Con «No» non ne parte nessuna: restano passi, tempi, note, subagenti e lavori in sottofondo, senza le attività.',
     ],
@@ -283,6 +333,9 @@ const AGENT_LOOK = {
   failed: { color: 'subtle', mark: '✕' },
 } as const
 
+// As text: by itself the sign is drawn as a coloured picture.
+const PAUSED = '⏸\uFE0E'
+
 // The gear VS Code has for its settings, in the strokes of its caret.
 const GEAR =
   '<path d="M6.9 3.4L7 1.7L9 1.7L9.1 3.4L10.4 4L11.8 2.8L13.2 4.2L12 5.6L12.6 6.9L14.3 7L14.3 9L12.6 9.1L12 10.4L13.2 11.8L11.8 13.2L10.4 12L9.1 12.6L9 14.3L7 14.3L6.9 12.6L5.6 12L4.2 13.2L2.8 11.8L4 10.4L3.4 9.1L1.7 9L1.7 7L3.4 6.9L4 5.6L2.8 4.2L4.2 2.8L5.6 4Z"/><circle cx="8" cy="8" r="2"/>'
@@ -304,6 +357,11 @@ const TELLS = ['Bash', 'PowerShell', 'Agent', 'Monitor']
 // What is left to run by itself, by the engine's names. A subagent has its place beside the step.
 const JOBS = ['shell', 'monitor', 'MCP task']
 const MOST_JOBS = 3
+
+// Whom a session may say it waits for.
+const WAITED = ['user', 'session', 'other'] as const
+const isWaited = (who: unknown): who is (typeof WAITED)[number] =>
+  WAITED.some(one => one === who)
 
 // Prompts that are not the user moving on.
 const NOT_USER = [
@@ -456,6 +514,19 @@ const currentsOf = (steps: Checkpoint[]) => {
 
 const isUnfinished = (steps: Checkpoint[]) =>
   steps.some(one => one.status !== 'done')
+
+// As the open band lists them, which a long list has scroll: what is under way first,
+// then what is next, then what is done from the last, as the activity goes.
+const inOrder = (steps: Checkpoint[]) => {
+  const currents = currentsOf(steps)
+  const isDone = (one: Checkpoint) => one.status === 'done'
+
+  return [
+    ...currents,
+    ...steps.filter(one => !currents.includes(one) && !isDone(one)),
+    ...steps.filter(isDone).reverse(),
+  ]
+}
 
 const isIn = (steps: Checkpoint[], title: string) =>
   steps.some(one => one.title === title)
@@ -739,17 +810,19 @@ const sayGoal = async ($: EngineInterface) => {
 }
 
 // Sees to the language of the texts of the session that are on show: with the band
-// closed, the title of the work alone. One without an answer stays as it is, and is
-// looked at again the next time.
+// closed, the title of the work and what it waits for. One without an answer stays as
+// it is, and is looked at again the next time.
 const check = async ($: EngineInterface) => {
   const spoken = await spokenIn($)
   const { title, steps } = await read($, plan)
   if (spoken === undefined || steps.length === 0) return
 
+  const { what } = await read($, wait)
   const shown = !(await isOpenNow($))
-    ? [title]
+    ? [title, what]
     : [
         title,
+        what,
         ...steps.flatMap(one => [one.title, one.note ?? '']),
         ...(settings.subagents ? await read($, agents) : []).map(one => one.title),
         ...(await read($, jobs)).map(one => one.text),
@@ -983,6 +1056,66 @@ const findGoal = async ($: EngineInterface) => {
   await showGoal($, isOver && !isShown ? { ...row, met: true, sentinel: true } : row)
 }
 
+// Whether the band is there: a session that never used it has nothing written in it.
+const isShown = async ($: EngineInterface) =>
+  (await read($, plan)).steps.length > 0 || (await read($, goal)).condition !== ''
+
+// What was waited for has come. Whether it was enough the session knows, and says again.
+const arrived = async ($: EngineInterface, who: Wait['who']) => {
+  if ((await read($, wait)).who === who) {
+    await update($, wait, () => NO_WAIT, { lasts: 'transcript' })
+  }
+}
+
+// When the session goes on by itself: the first of today's hours, '' for another day
+// or for a wake-up that comes again and again, nothing when none is booked.
+const wakesOf = (
+  crons: readonly { schedule: string; recurring: boolean }[],
+  now: number,
+) => {
+  if (crons.length === 0) return undefined
+  const today = new Date(now)
+  const times = crons.flatMap(({ schedule, recurring }) => {
+    const [minute, hour, day, month] = schedule.split(' ').map(Number)
+    const isToday = day === today.getDate() && month === today.getMonth() + 1
+
+    return recurring || !isToday
+      ? []
+      : [`${hour}`.padStart(2, '0') + ':' + `${minute}`.padStart(2, '0')]
+  })
+
+  return times.sort()[0] ?? ''
+}
+
+// What stands under the bar while the session waits, and whether it is for the user.
+// Between a command left to run and its own question the engine makes no difference, a
+// server is never waited for: where the session did not say, neither is told for sure.
+const waitOf = (
+  says: (typeof TEXT)['en']['wait'],
+  now: Rest,
+  { who, what }: Wait,
+  isLeft: boolean,
+  behind: readonly string[],
+) => {
+  const you = (text: string) => ({ text, isYou: true })
+  const others = (text: string) => ({ text, isYou: false })
+
+  if (now.status === 'waiting') {
+    return you(now.isPermission ? says.permission : says.answer)
+  }
+  if (who === 'user') {
+    return you(`${now.status === 'busy' ? says.meanwhile : says.user} ${what}`)
+  }
+  if (now.status === 'busy') return undefined
+  if (who !== '') return others(`${says[who]} ${what}`)
+  if (!isLeft) return undefined
+  if (now.wakes !== undefined) {
+    return others(now.wakes === '' ? says.wakes : says.at(now.wakes))
+  }
+
+  return you(behind.length === 0 ? says.turn : `${says.maybe} ${behind.join(', ')}`)
+}
+
 export const register: Register = on => {
   // Only for who has the tool, so not for a subagent, but for a fork.
   on('prompt.compose', async ($, e, next) => {
@@ -1012,7 +1145,9 @@ export const register: Register = on => {
         "Write titles and notes in the user's language, titles of a few words, and so the description of each subagent you start, which the bar shows. " +
         'Describe your commands plainly: a small model reads the descriptions, and sums up for the user what you are doing. ' +
         'It reads titles and notes too: no passwords or keys in any of them. ' +
-        'When a plan is given up, send an empty list: the bar goes away.',
+        'When a plan is given up, send an empty list: the bar goes away. ' +
+        'Say in waiting whom or what you wait for: before you end your turn with steps unfinished, and as soon as you need something from the user while you go on. ' +
+        'It stands under the bar until that comes; each call replaces it, so give it again while you still wait.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -1037,6 +1172,20 @@ export const register: Register = on => {
               },
               required: ['title', 'status'],
             },
+          },
+          waiting: {
+            type: 'object',
+            description:
+              'Left out when you wait for nothing. A command you left in the background is "other", when you wait for its end.',
+            properties: {
+              for: { enum: [...WAITED] },
+              what: {
+                type: 'string',
+                description:
+                  "In a few words, in the user's language: what the user has to answer or do; the other session by its name, and what you need of it; or what has to end or arrive.",
+              },
+            },
+            required: ['for', 'what'],
           },
         },
         required: ['title', 'language', 'checkpoints'],
@@ -1097,6 +1246,7 @@ export const register: Register = on => {
       await update($, jobs, all => [...all.filter(one => one.id !== id), { id, text }])
       checkSoon($)
     }
+    if (e.tool === 'AskUserQuestion') await arrived($, 'user')
 
     return said
   })
@@ -1113,9 +1263,34 @@ export const register: Register = on => {
         text: description === command ? '' : oneLine(description),
       })),
     )
+    if (await isShown($)) {
+      const wakes = wakesOf(e.session_crons ?? [], await $.clock.now())
+      await update($, rest, now => ({ ...now, wakes }))
+    }
     checkSoon($)
 
     return next(e)
+  })
+
+  // A message to another session may be what the answer is waited from: the session
+  // may forget to say so. One to its own subagent is not.
+  on('session.send', async ($, e, next) => {
+    const said = await next(e)
+    const own = (await $.agent.list()).flatMap(one => [one.id, one.name])
+
+    if (
+      said.isDelivered &&
+      e.agentId === undefined &&
+      e.origin.kind === 'model' &&
+      !own.includes(e.to) &&
+      (await isShown($))
+    ) {
+      // "Name [ref]", or an address, which tells the user nothing.
+      const wroteTo = /^\w+:/.test(e.to) ? '' : e.to.replace(/ \[\w+\]$/, '')
+      await update($, rest, now => ({ ...now, wroteTo }))
+    }
+
+    return said
   })
 
   // Answered at tool.call, ahead of the permission check: it only draws.
@@ -1124,13 +1299,20 @@ export const register: Register = on => {
       return { deny: 'Only the main conversation sets the checkpoints.' }
     }
 
-    const { title, language: spoken, checkpoints } = e as Record<string, unknown>
+    const { title, language: spoken, checkpoints, waiting } = e as Record<string, unknown>
+    const { for: who, what: needed } = Object(waiting) as Record<string, unknown>
+    const what = typeof needed === 'string' ? oneLine(needed) : ''
     const name = typeof title === 'string' ? oneLine(title) : ''
     const sent = parse(checkpoints)
 
     if (sent === null || (sent.length > 0 && name === '')) {
       return {
         deny: `Needed: title, the whole work in a few words, and checkpoints, a list of up to ${MAX} { title, status, note? }, status being pending, in_progress or done.`,
+      }
+    }
+    if (waiting !== undefined && (!isWaited(who) || what === '')) {
+      return {
+        deny: 'waiting needs for, being user, session or other, and what, in a few words. Leave it out when you wait for nothing.',
       }
     }
 
@@ -1150,11 +1332,15 @@ export const register: Register = on => {
     // Added up each time: closed at its work, the session loses little of it.
     const clock = { total: workedAt(await read($, work), now), since: now }
     await update($, work, () => clock, { lasts: 'transcript' })
+    await update($, rest, now => ({ ...now, status: 'busy' }) as const)
     const after =
       sent.length === 0
         ? NO_PLAN
         : merge(before, name, sent, workedAt(clock, now))
     await update($, plan, () => after, { lasts: 'transcript' })
+    await update($, wait, () => (isWaited(who) ? { who, what } : NO_WAIT), {
+      lasts: 'transcript',
+    })
     checkSoon($)
 
     const was = currentsOf(before.steps)
@@ -1265,7 +1451,13 @@ export const register: Register = on => {
         all.filter(one => !e.text.includes(`<task-id>${one.id}<`)),
       )
     }
-    if (e.isMeta || NOT_USER.includes(e.origin?.kind ?? '')) return next(e)
+    const from = e.origin?.kind ?? ''
+    if (['peer', 'peer-send-message'].includes(from)) await arrived($, 'session')
+    else if (['task-notification', 'scheduled-trigger', 'channel'].includes(from)) {
+      await arrived($, 'other')
+    }
+    if (e.isMeta || NOT_USER.includes(from)) return next(e)
+    if (e.command === undefined) await arrived($, 'user')
 
     const { steps } = await read($, plan)
 
@@ -1316,6 +1508,14 @@ export const register: Register = on => {
   // ponytail: a command left alone in the background does not count as work.
   on('session.state', async ($, e, next) => {
     const isWorking = e.status === 'busy'
+    if (await isShown($)) {
+      await update($, rest, now => ({
+        // What was to wake it is told again as its turn ends.
+        ...(now.status === 'idle' ? {} : now),
+        status: e.status,
+        isPermission: /permission|sandbox/.test(e.waitingFor ?? ''),
+      }))
+    }
     const clock = await read($, work)
 
     if (
@@ -1471,6 +1671,21 @@ export const register: Register = on => {
       </Box>
     )
 
+    const resting = await read($, rest)
+    const left = await read($, jobs)
+    const { who, what } = await read($, wait)
+    const isPlanned = steps.length > 0
+    const waits = waitOf(
+      says.wait,
+      resting,
+      isPlanned ? { who, what: inTheirs(what) } : NO_WAIT,
+      isUnfinished(steps),
+      [
+        ...left.map(one => inTheirs(one.text) || says.job),
+        ...(resting.wroteTo === undefined ? [] : [resting.wroteTo || says.wait.someone]),
+      ],
+    )
+
     // With a goal and no steps, the goal stands alone.
     const head = (
       <Box flexDirection="column" gap={0.3}>
@@ -1491,6 +1706,11 @@ export const register: Register = on => {
             {aim.words || aim.condition}
           </Text>
         )}
+        {waits && (
+          <Text wrap={wrap} color={waits.isYou ? 'warning' : undefined} dimColor={!waits.isYou}>
+            {PAUSED} {waits.text}
+          </Text>
+        )}
       </Box>
     )
 
@@ -1505,7 +1725,7 @@ export const register: Register = on => {
     const helpers = (await read($, agents)).filter(
       one => subagents && isIn(currents, one.step),
     )
-    const behind = await read($, jobs)
+    const behind = left
     // Without the summaries there may be nothing to put beside the steps.
     const hasMore = summaries || helpers.length > 0 || behind.length > 0
     const isBeside = currents.length > 0 && hasMore
@@ -1732,7 +1952,7 @@ export const register: Register = on => {
                 {says.total} {inWords(total)}
               </Text>
             </Box>
-            {steps.map(one => {
+            {inOrder(steps).map(one => {
               const note =
                 one.status === 'done' && one.note && ` · ${inTheirs(one.note)}`
 

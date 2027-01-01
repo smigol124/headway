@@ -199,7 +199,8 @@ test('the open band tells what came of each step, and the work it took', async (
     true,
   )
   await minutes(3)
-  expect(await times()).toEqual(['1 h 5 min', '6 min', '–', '3 min'])
+  // What is under way first, then what is done from the last.
+  expect(await times()).toEqual(['3 min', '–', '6 min', '1 h 5 min'])
   expect(await has(/^✓ Alpha · Seen on screen$/)).toBe(true)
   expect(await has(/^Totale 1 h 14 min$/)).toBe(true)
 
@@ -211,14 +212,14 @@ test('the open band tells what came of each step, and the work it took', async (
   await minutes(2)
   await all('done', 'done', 'in_progress', 'done')
   await minutes(1)
-  expect(await times()).toEqual(['1 h 5 min', '8 min', '1 min', '3 min'])
+  expect(await times()).toEqual(['1 min', '3 min', '8 min', '1 h 5 min'])
   await all('done', 'done', 'done', 'pending')
   await all('done', 'done', 'done', 'in_progress')
   await minutes(4)
   await all('done', 'done', 'done', 'done')
   // All done, the total rests.
   await minutes(30)
-  expect(await times()).toEqual(['1 h 5 min', '8 min', '1 min', '4 min'])
+  expect(await times()).toEqual(['4 min', '1 min', '8 min', '1 h 5 min'])
   expect(await has(/^Totale 1 h 21 min$/)).toBe(true)
   expect(await has(/^Attività/)).toBe(false)
 
@@ -227,7 +228,7 @@ test('the open band tells what came of each step, and the work it took', async (
   await set('Five', { title: 'M', status: 'in_progress', note: 'Old' })
   await minutes(5)
   await set('Five', { title: 'M', status: 'done' }, { title: 'N', status: 'done' })
-  expect(await times()).toEqual(['5 min', '–'])
+  expect(await times()).toEqual(['–', '5 min'])
   expect(await has(/Old/)).toBe(false)
   // Nor had one that ends while another goes on.
   await set('Six', { title: 'P', status: 'in_progress' }, { title: 'Q', status: 'pending' })
@@ -242,14 +243,14 @@ test('the open band tells what came of each step, and the work it took', async (
   await set('Two', { ...a, status: 'done' }, { ...a, status: 'in_progress' })
   await minutes(10)
   await set('Two', { ...a, status: 'done' }, { ...a, status: 'done', note: 'B' })
-  expect(await times()).toEqual(['1 h 5 min', '10 min'])
+  expect(await times()).toEqual(['10 min', '1 h 5 min'])
   expect(await has(/^✓ Alpha · B$/)).toBe(true)
 
   // Other work, other steps: from the start. What was done before is not timed.
   await set('Three', { title: 'X', status: 'done' }, { title: 'Y', status: 'in_progress' })
   await minutes(2)
   expect(await has(/^Totale 2 min$/)).toBe(true)
-  expect(await times()).toEqual(['', '2 min'])
+  expect(await times()).toEqual(['2 min', ''])
 
   // A line break would make two rows of one.
   await set('Uno\nDue', { title: 'Tre\nQ', status: 'done', note: 'x\n\ny' })
@@ -1123,7 +1124,7 @@ test('it takes nothing from the session, and offers its tool', async ($, on) => 
       // The activity is of the moment, and so the last request: the session taken up
       // again starts another.
       // The language is the machine's, not the conversation's.
-      if (!['activity', 'asked', 'language'].includes(e.key)) lasts.add(e.lasts)
+      if (!['activity', 'asked', 'language', 'rest'].includes(e.key)) lasts.add(e.lasts)
     }
 
     return next(e)
@@ -1144,6 +1145,8 @@ test('it takes nothing from the session, and offers its tool', async ($, on) => 
   const { properties, required } = tools[0]?.inputSchema as any
   expect(properties.language.type).toBe('string')
   expect(required).toEqual(['title', 'language', 'checkpoints'])
+  expect(properties.waiting.properties.for.enum).toEqual(['user', 'session', 'other'])
+  expect(properties.waiting.required).toEqual(['for', 'what'])
 
   // What the engine answers comes back whole.
   const got = await $.tool.call({

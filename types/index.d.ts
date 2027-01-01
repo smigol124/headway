@@ -38,6 +38,19 @@ export type Agent = {
 // A command or a watch left to run by itself. Without a text the session gave none.
 export type Job = { id: string; text: string }
 
+// Whom or what the session says it waits for ('' for nothing), and what it needs.
+export type Wait = { who: '' | 'user' | 'session' | 'other'; what: string }
+
+// What the engine last said of the session. Of one at rest, also what may set it going
+// again: the time of a wake-up it has booked ('' when it is not one of today), and the
+// session it wrote to in its last turn.
+export type Rest = {
+  status: 'busy' | 'waiting' | 'idle'
+  isPermission?: boolean
+  wakes?: string
+  wroteTo?: string
+}
+
 // What /goal asked the session to reach: as it was written, and in a few words
 // once the small model has said them. A goal may also end without being met: by a rule of its
 // own, such as "or stop after 20 turns", or because it cannot be.
@@ -60,6 +73,8 @@ declare module 'claude-code' {
       agents: Shaped<Agent[]>
       jobs: Shaped<Job[]>
       goal: Shaped<Goal>
+      wait: Shaped<Wait>
+      rest: Shaped<Rest>
       isOpen: boolean | null
       language: string | null
       words: Shaped<Record<string, string>>
